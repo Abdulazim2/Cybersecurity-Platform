@@ -20,6 +20,8 @@ from app.models.network_event import NetworkEvent
 from app.models.uploaded_dataset import UploadedDataset
 from app.models.prediction import Prediction
 from app.models.notification import Notification, NotificationRead
+from app.schemas.prediction import PredictionCreate
+from app.services.prediction_service import save_prediction_and_notification
 
 
 # Temporary in-memory database
@@ -1656,195 +1658,86 @@ def test_analyst_cannot_get_foreign_company_prediction(test_environment):
     assert response.status_code == 404
 
 
-# Test 60: Super Admin can create prediction from foreign dataset
-# The notification must belong to the dataset's company.
-def test_super_admin_can_create_foreign_prediction_and_notification(test_environment):
+# Test 60: Super Admin cannot create predictions directly.
+def test_super_admin_cannot_create_prediction_directly(test_environment):
     client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company1_id"],
-            data["company1_factory_id"],
-            data["admin_id"]
-        )
-
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
 
     response = client.post(
         "/predictions/",
         headers=make_headers(data["super_admin_id"]),
         json={
-            "uploaded_dataset_id": dataset_id,
+            "uploaded_dataset_id": 1,
             "record_index": 0,
             "model_name": "Test Security Model",
-            "model_version": "1.0",
             "prediction_label": "malicious",
             "confidence_score": 0.99,
             "prediction_output": {"status": "malicious"}
         }
     )
 
-    assert response.status_code == 201
-
-    result = response.json()
-
-    assert result["company_id"] == data["company1_id"]
-    assert result["factory_id"] == data["company1_factory_id"]
-
-    db = TestingSessionLocal()
-
-    try:
-        notification = db.query(Notification).filter(
-            Notification.prediction_id == result["id"]
-        ).first()
-
-        assert notification is not None
-        assert notification.company_id == data["company1_id"]
-        assert notification.company_id != data["company2_id"]
-        assert notification.notification_type == "critical"
-
-    finally:
-        db.close()
+    assert response.status_code == 410
+    assert "Direct prediction creation is disabled" in response.json()["detail"]
 
 
-# Test 61: Admin cannot create prediction from foreign dataset
-def test_admin_cannot_create_prediction_from_foreign_dataset(test_environment):
+# Test 61: Admin cannot create predictions directly.
+def test_admin_cannot_create_prediction_directly(test_environment):
     client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
-        )
-
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
 
     response = client.post(
         "/predictions/",
         headers=make_headers(data["admin_id"]),
         json={
-            "uploaded_dataset_id": dataset_id,
+            "uploaded_dataset_id": 1,
             "model_name": "Test Model",
             "prediction_label": "normal"
         }
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 410
 
 
-# Test 62: Analyst cannot create prediction from foreign dataset
-def test_analyst_cannot_create_prediction_from_foreign_dataset(test_environment):
+# Test 62: Analyst cannot create predictions directly.
+def test_analyst_cannot_create_prediction_directly(test_environment):
     client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
-        )
-
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
 
     response = client.post(
         "/predictions/",
         headers=make_headers(data["analyst_id"]),
         json={
-            "uploaded_dataset_id": dataset_id,
+            "uploaded_dataset_id": 1,
             "model_name": "Test Model",
             "prediction_label": "normal"
         }
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 410
 
 
-# Test 63: Reject prediction record index outside dataset range
-def test_prediction_rejects_record_index_outside_dataset(test_environment):
+
+
+# Test 64: Direct creation does not save predictions or notifications.
+def test_direct_prediction_creation_does_not_save_anything(test_environment):
     client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company1_id"],
-            data["company1_factory_id"],
-            data["admin_id"],
-            records_count=2
-        )
-
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
-
-    response = client.post(
-        "/predictions/",
-        headers=make_headers(data["admin_id"]),
-        json={
-            "uploaded_dataset_id": dataset_id,
-            "record_index": 5,
-            "model_name": "Test Model",
-            "prediction_label": "normal"
-        }
-    )
-
-    assert response.status_code == 400
-
-
-# Test 64: Normal prediction does not create a notification
-def test_normal_prediction_does_not_create_notification(test_environment):
-    client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company1_id"],
-            data["company1_factory_id"],
-            data["admin_id"]
-        )
-
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
 
     response = client.post(
         "/predictions/",
         headers=make_headers(data["analyst_id"]),
         json={
-            "uploaded_dataset_id": dataset_id,
+            "uploaded_dataset_id": 1,
             "record_index": 0,
             "model_name": "Test Security Model",
-            "prediction_label": "normal",
-            "prediction_output": {"status": "normal"}
+            "prediction_label": "malicious",
+            "prediction_output": {"status": "malicious"}
         }
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 410
 
     db = TestingSessionLocal()
 
     try:
-        notification_count = db.query(Notification).count()
-        assert notification_count == 0
-
+        assert db.query(Prediction).count() == 0
+        assert db.query(Notification).count() == 0
     finally:
         db.close()
 
@@ -3872,3 +3765,539 @@ def test_upload_normalizes_filename_before_saving(test_environment):
 
     finally:
         db.close()
+
+# ============================================================
+# Machine Learning API Tests
+# ============================================================
+
+# Test 1: ML status reports that the model is not configured
+def test_ml_status_reports_model_not_configured(test_environment):
+    client, data = test_environment
+
+    response = client.get("/ml/status")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "not_configured"
+    assert response.json()["model_loaded"] is False
+
+
+# Test 2: Unauthenticated users cannot request ML predictions
+def test_ml_predict_rejects_unauthenticated_request(test_environment):
+    client, data = test_environment
+
+    response = client.post(
+        "/ml/predict",
+        json={
+            "dataset_id": 1,
+            "record_index": 0
+        }
+    )
+
+    assert response.status_code == 401
+
+
+# Test 3: Admin cannot predict records from another company
+def test_ml_predict_rejects_foreign_company_dataset(test_environment):
+    client, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company2_id"],
+            data["company2_factory_id"],
+            data["foreign_user_id"]
+        )
+        dataset_id = dataset.id
+
+    finally:
+        db.close()
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={
+            "dataset_id": dataset_id,
+            "record_index": 0
+        }
+    )
+
+    assert response.status_code == 404
+
+
+# Test 4: ML prediction rejects an out-of-range record index
+def test_ml_predict_rejects_invalid_record_index(test_environment):
+    client, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"],
+            records_count=2
+        )
+        dataset_id = dataset.id
+
+    finally:
+        db.close()
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={
+            "dataset_id": dataset_id,
+            "record_index": 5
+        }
+    )
+
+    assert response.status_code == 400
+
+
+# Test 5: ML prediction returns 503 when no model is configured
+def test_ml_predict_returns_503_when_model_not_configured(test_environment):
+    client, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+        dataset_id = dataset.id
+
+    finally:
+        db.close()
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["analyst_id"]),
+        json={
+            "dataset_id": dataset_id,
+            "record_index": 0
+        }
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "ML model is not configured yet"
+
+
+# ============================================================
+# Prediction Service Tests
+# ============================================================
+
+def test_prediction_service_creates_critical_notification(test_environment):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        prediction_data = PredictionCreate(
+            uploaded_dataset_id=dataset.id,
+            record_index=0,
+            model_name="Test Security Model",
+            prediction_label="malicious",
+            confidence_score=0.99,
+            prediction_output={"status": "malicious"}
+        )
+
+        prediction = save_prediction_and_notification(
+            db=db,
+            dataset=dataset,
+            prediction_data=prediction_data
+        )
+
+        saved_prediction = db.query(Prediction).filter(
+            Prediction.id == prediction.id
+        ).first()
+
+        notification = db.query(Notification).filter(
+            Notification.prediction_id == prediction.id
+        ).first()
+
+        assert saved_prediction is not None
+        assert notification is not None
+        assert notification.company_id == dataset.company_id
+        assert notification.notification_type == "critical"
+
+    finally:
+        db.close()
+
+
+def test_prediction_service_normal_prediction_does_not_create_notification(test_environment):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        prediction_data = PredictionCreate(
+            uploaded_dataset_id=dataset.id,
+            record_index=0,
+            model_name="Test Security Model",
+            prediction_label="normal",
+            confidence_score=0.95,
+            prediction_output={"status": "normal"}
+        )
+
+        prediction = save_prediction_and_notification(
+            db=db,
+            dataset=dataset,
+            prediction_data=prediction_data
+        )
+
+        saved_prediction = db.query(Prediction).filter(
+            Prediction.id == prediction.id
+        ).first()
+
+        notification_count = db.query(Notification).filter(
+            Notification.prediction_id == prediction.id
+        ).count()
+
+        assert saved_prediction is not None
+        assert notification_count == 0
+
+    finally:
+        db.close()
+
+
+def test_prediction_service_rolls_back_when_notification_creation_fails(
+    test_environment,
+    monkeypatch
+):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        prediction_data = PredictionCreate(
+            uploaded_dataset_id=dataset.id,
+            record_index=0,
+            model_name="Test Security Model",
+            prediction_label="malicious",
+            confidence_score=0.99,
+            prediction_output={"status": "malicious"}
+        )
+
+        def simulate_notification_failure(*args, **kwargs):
+            raise RuntimeError("Simulated notification failure")
+
+        monkeypatch.setattr(
+            "app.services.prediction_service.create_company_notification",
+            simulate_notification_failure
+        )
+
+        with pytest.raises(
+            RuntimeError,
+            match="Simulated notification failure"
+        ):
+            save_prediction_and_notification(
+                db=db,
+                dataset=dataset,
+                prediction_data=prediction_data
+            )
+
+        saved_predictions = db.query(Prediction).filter(
+            Prediction.uploaded_dataset_id == dataset.id
+        ).count()
+
+        saved_notifications = db.query(Notification).filter(
+            Notification.company_id == dataset.company_id
+        ).count()
+
+        assert saved_predictions == 0
+        assert saved_notifications == 0
+
+    finally:
+        db.close()
+
+# Test 6: Analyst cannot predict records from another company
+def test_ml_predict_rejects_foreign_company_dataset_for_analyst(test_environment):
+    client, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company2_id"],
+            data["company2_factory_id"],
+            data["foreign_user_id"]
+        )
+        dataset_id = dataset.id
+
+    finally:
+        db.close()
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["analyst_id"]),
+        json={
+            "dataset_id": dataset_id,
+            "record_index": 0
+        }
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Dataset not found"
+
+
+# Test 7: Super Admin can reach inference for a foreign company dataset
+
+def test_ml_predict_super_admin_can_access_foreign_company_dataset(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company2_id"],
+            data["company2_factory_id"],
+            data["foreign_user_id"]
+        )
+        dataset_id = dataset.id
+
+    finally:
+        db.close()
+
+    received_records = []
+
+    def fake_run_inference(records):
+        received_records.extend(records)
+
+        return [
+            {
+                "prediction_label": "normal",
+                "confidence": 0.99
+            }
+        ]
+
+    monkeypatch.setattr(
+        "app.api.ml.run_inference",
+        fake_run_inference
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["super_admin_id"]),
+        json={
+            "dataset_id": dataset_id,
+            "record_index": 0
+        }
+    )
+
+    assert response.status_code == 200
+
+    assert received_records == [
+        {
+            "timestamp": "2026-11-05",
+            "event": "login"
+        }
+    ]
+
+    assert response.json() == {
+        "dataset_id": dataset_id,
+        "record_index": 0,
+        "result": {
+            "prediction_label": "normal",
+            "confidence": 0.99
+        }
+    }
+
+
+
+# Test 8: Suspicious prediction creates a warning notification
+def test_prediction_service_suspicious_prediction_creates_warning_notification(
+    test_environment
+):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        prediction_data = PredictionCreate(
+            uploaded_dataset_id=dataset.id,
+            record_index=0,
+            model_name="Test Security Model",
+            prediction_label="suspicious",
+            confidence_score=0.72,
+            prediction_output={"status": "suspicious"}
+        )
+
+        prediction = save_prediction_and_notification(
+            db=db,
+            dataset=dataset,
+            prediction_data=prediction_data
+        )
+
+        notifications = db.query(Notification).filter(
+            Notification.prediction_id == prediction.id
+        ).all()
+
+        assert len(notifications) == 1
+
+        notification = notifications[0]
+
+        assert notification.notification_type == "warning"
+        assert notification.title == "Suspicious Activity Detected"
+        assert notification.company_id == data["company1_id"]
+        assert "suspicious" in notification.message
+        assert f"Prediction ID: {prediction.id}" in notification.message
+
+    finally:
+        db.close()
+
+
+# Test 9: Cross-company predictions keep their dataset's company and
+# factory, and reads follow the RBAC policy.
+def test_prediction_service_cross_company_persistence_follows_rbac(
+    test_environment
+):
+    client, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        # Company Two dataset, uploaded by a Company Two user.
+        company2_dataset = create_rbac_test_dataset(
+            db,
+            data["company2_id"],
+            data["company2_factory_id"],
+            data["foreign_user_id"]
+        )
+
+        # Company One dataset, outside the Super Admin's own company.
+        company1_dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        company2_prediction = save_prediction_and_notification(
+            db=db,
+            dataset=company2_dataset,
+            prediction_data=PredictionCreate(
+                uploaded_dataset_id=company2_dataset.id,
+                record_index=0,
+                model_name="Test Security Model",
+                prediction_label="malicious",
+                confidence_score=0.98,
+                prediction_output={"status": "malicious"}
+            )
+        )
+
+        company1_prediction = save_prediction_and_notification(
+            db=db,
+            dataset=company1_dataset,
+            prediction_data=PredictionCreate(
+                uploaded_dataset_id=company1_dataset.id,
+                record_index=1,
+                model_name="Test Security Model",
+                prediction_label="normal",
+                confidence_score=0.91,
+                prediction_output={"status": "normal"}
+            )
+        )
+
+        company2_prediction_id = company2_prediction.id
+        company1_prediction_id = company1_prediction.id
+
+        # company_id and factory_id come from the dataset.
+        assert company2_prediction.company_id == data["company2_id"]
+        assert company2_prediction.factory_id == data["company2_factory_id"]
+        assert company2_prediction.uploaded_dataset_id == company2_dataset.id
+
+        assert company1_prediction.company_id == data["company1_id"]
+        assert company1_prediction.factory_id == data["company1_factory_id"]
+        assert company1_prediction.uploaded_dataset_id == company1_dataset.id
+
+        # The alert belongs only to the dataset's company.
+        company2_notification = db.query(Notification).filter(
+            Notification.prediction_id == company2_prediction_id
+        ).one()
+
+        assert company2_notification.company_id == data["company2_id"]
+        assert company2_notification.notification_type == "critical"
+
+        assert db.query(Notification).filter(
+            Notification.company_id == data["company1_id"]
+        ).count() == 0
+
+    finally:
+        db.close()
+
+    # Admin and Security Analyst of Company One cannot read
+    # Company Two's prediction, by ID or in the list.
+    for user_key in ("admin_id", "analyst_id"):
+        headers = make_headers(data[user_key])
+
+        detail_response = client.get(
+            f"/predictions/{company2_prediction_id}",
+            headers=headers
+        )
+
+        assert detail_response.status_code == 404
+
+        list_response = client.get("/predictions/", headers=headers)
+
+        assert list_response.status_code == 200
+
+        listed_ids = {item["id"] for item in list_response.json()}
+
+        assert company2_prediction_id not in listed_ids
+        assert company1_prediction_id in listed_ids
+
+    # Super Admin (Company Two) can read another company's prediction,
+    # with its original company and factory preserved.
+    super_admin_headers = make_headers(data["super_admin_id"])
+
+    super_admin_response = client.get(
+        f"/predictions/{company1_prediction_id}",
+        headers=super_admin_headers
+    )
+
+    assert super_admin_response.status_code == 200
+
+    result = super_admin_response.json()
+
+    assert result["company_id"] == data["company1_id"]
+    assert result["factory_id"] == data["company1_factory_id"]
+
+    super_admin_list = client.get(
+        "/predictions/",
+        headers=super_admin_headers
+    )
+
+    assert super_admin_list.status_code == 200
+
+    super_admin_ids = {item["id"] for item in super_admin_list.json()}
+
+    assert {company1_prediction_id, company2_prediction_id} <= super_admin_ids

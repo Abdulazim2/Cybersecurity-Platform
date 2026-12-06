@@ -93,6 +93,16 @@ The intended classification categories are:
 - Visual Studio Code
 - Google Colab
 
+## Running the Backend Tests
+
+Run the test suite from the `backend` folder in PowerShell:
+
+```powershell
+.\venv\Scripts\python.exe -m pytest -q
+```
+
+The tests never use the real PostgreSQL database. `backend/conftest.py` forces an in-memory SQLite database, blocks any connection to another database engine, and skips local helper scripts such as `test_database.py` and `test_users.py`, which write to the configured database. `backend/pytest.ini` defines where tests are collected.
+
 ## Project Architecture
 
 The platform follows a modular architecture:
