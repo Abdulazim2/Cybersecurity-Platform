@@ -2,20 +2,16 @@ def evaluate_prediction_severity(prediction):
     """
     Evaluate a prediction and return its notification severity.
     Returns None when no security alert should be generated.
+
+    Severity comes only from the validated prediction label.
+    Raw model output (``prediction_output``), including any nested
+    ``status`` value, never raises severity. Unknown or missing labels
+    produce no automatic alert until the ML team approves a mapping.
     """
 
     label = (
         prediction.prediction_label or ""
     ).strip().lower()
-
-    output = prediction.prediction_output or {}
-
-    status = ""
-
-    if isinstance(output, dict):
-        status = str(
-            output.get("status", "")
-        ).strip().lower()
 
     threat_values = {
         "malicious",
@@ -31,10 +27,10 @@ def evaluate_prediction_severity(prediction):
         "abnormal"
     }
 
-    if label in threat_values or status in threat_values:
+    if label in threat_values:
         return "critical"
 
-    if label in suspicious_values or status in suspicious_values:
+    if label in suspicious_values:
         return "warning"
 
     return None
