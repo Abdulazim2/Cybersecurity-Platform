@@ -10,10 +10,13 @@ from app.services.prediction_evaluator import evaluate_prediction_severity
     [
         ("malicious", None, "critical"),
         ("attack", None, "critical"),
-        (None, {"status": "threat"}, "critical"),
+        # Raw model output never sets severity on its own.
+        (None, {"status": "threat"}, None),
+        ("normal", {"status": "critical"}, None),
+        ("unknown-label", {"status": "attack"}, None),
         (" CRITICAL ", None, "critical"),
         ("suspicious", None, "warning"),
-        (None, {"status": "anomaly"}, "warning"),
+        (None, {"status": "anomaly"}, None),
         ("normal", {"status": "normal"}, None),
         (None, {}, None),
         (None, ["malicious"], None),

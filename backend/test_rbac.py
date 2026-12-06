@@ -4089,8 +4089,9 @@ def test_ml_predict_super_admin_can_access_foreign_company_dataset(
 
         return [
             {
+                "model_name": "Test Model",
                 "prediction_label": "normal",
-                "confidence": 0.99
+                "confidence_score": 0.99
             }
         ]
 
@@ -4117,14 +4118,21 @@ def test_ml_predict_super_admin_can_access_foreign_company_dataset(
         }
     ]
 
-    assert response.json() == {
-        "dataset_id": dataset_id,
-        "record_index": 0,
-        "result": {
-            "prediction_label": "normal",
-            "confidence": 0.99
-        }
+    body = response.json()
+
+    assert body["dataset_id"] == dataset_id
+    assert body["record_index"] == 0
+    assert body["result"] == {
+        "model_name": "Test Model",
+        "model_version": None,
+        "prediction_label": "normal",
+        "confidence_score": 0.99,
+        "explanation": None,
+        "raw_output": None
     }
+    assert body["prediction"]["uploaded_dataset_id"] == dataset_id
+    assert body["prediction"]["company_id"] == data["company2_id"]
+    assert body["prediction"]["factory_id"] == data["company2_factory_id"]
 
 
 
@@ -4301,3 +4309,784 @@ def test_prediction_service_cross_company_persistence_follows_rbac(
     super_admin_ids = {item["id"] for item in super_admin_list.json()}
 
     assert {company1_prediction_id, company2_prediction_id} <= super_admin_ids
+
+
+
+# ============================================================
+# ML Predict Persistence Tests (inference is mocked; no model exists)
+# ============================================================
+
+def make_ml_dataset(company_id, factory_id, uploaded_by):
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            company_id,
+            factory_id,
+            uploaded_by
+        )
+        return dataset.id
+
+    finally:
+        db.close()
+
+
+def mock_inference(monkeypatch, result=None, error=None, calls=None):
+    def fake_run_inference(records):
+        if calls is not None:
+            calls.append(records)
+
+        if error is not None:
+            raise error
+
+        return result
+
+    monkeypatch.setattr("app.api.ml.run_inference", fake_run_inference)
+
+
+def contract_result(label, **extra):
+    result = {
+        "model_name": "Test Security Model",
+        "model_version": "test-1",
+        "prediction_label": label,
+        "confidence_score": 0.9
+    }
+    result.update(extra)
+    return [result]
+
+
+def count_predictions_and_notifications():
+    db = TestingSessionLocal()
+
+    try:
+        return (
+            db.query(Prediction).count(),
+            db.query(Notification).count()
+        )
+
+    finally:
+        db.close()
+
+
+def test_ml_predict_persists_normal_prediction_without_notification(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(
+        monkeypatch,
+        result=contract_result(
+            "normal",
+            explanation={"feature_a": 0.1},
+            raw_output={"status": "normal"}
+        )
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["analyst_id"]),
+        json={"dataset_id": dataset_id, "record_index": 1}
+    )
+
+    assert response.status_code == 200
+
+    prediction = response.json()["prediction"]
+
+    db = TestingSessionLocal()
+
+    try:
+        saved = db.query(Prediction).filter(
+            Prediction.id == prediction["id"]
+        ).one()
+
+        assert saved.company_id == data["company1_id"]
+        assert saved.factory_id == data["company1_factory_id"]
+        assert saved.uploaded_dataset_id == dataset_id
+        assert saved.record_index == 1
+        assert saved.model_name == "Test Security Model"
+        assert saved.model_version == "test-1"
+        assert saved.prediction_label == "normal"
+        assert saved.confidence_score == 0.9
+        assert saved.shap_explanation == {"feature_a": 0.1}
+        assert saved.prediction_output == {"status": "normal"}
+
+        assert db.query(Notification).count() == 0
+
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    "label, expected_type, expected_title",
+    [
+        ("malicious", "critical", "Critical Security Threat Detected"),
+        ("suspicious", "warning", "Suspicious Activity Detected"),
+    ],
+    ids=["critical", "warning"]
+)
+def test_ml_predict_creates_notification_for_alert_labels(
+    test_environment,
+    monkeypatch,
+    label,
+    expected_type,
+    expected_title
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=contract_result(label))
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 200
+
+    prediction_id = response.json()["prediction"]["id"]
+
+    db = TestingSessionLocal()
+
+    try:
+        notifications = db.query(Notification).all()
+
+        assert len(notifications) == 1
+        assert notifications[0].prediction_id == prediction_id
+        assert notifications[0].company_id == data["company1_id"]
+        assert notifications[0].notification_type == expected_type
+        assert notifications[0].title == expected_title
+
+    finally:
+        db.close()
+
+
+def test_ml_predict_rolls_back_when_notification_fails(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=contract_result("malicious"))
+
+    def fail_notification(*args, **kwargs):
+        raise RuntimeError("database detail that must not leak")
+
+    monkeypatch.setattr(
+        "app.services.prediction_service.create_company_notification",
+        fail_notification
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Could not save prediction"}
+    assert count_predictions_and_notifications() == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "bad_output",
+    [
+        None,
+        {"prediction_label": "normal"},
+        [],
+        contract_result("normal") * 2,
+        ["normal"],
+        [{"prediction_label": "normal", "confidence_score": 0.9}],
+        contract_result(""),
+        contract_result("   "),
+        contract_result("normal", confidence_score="high"),
+        contract_result("normal", confidence_score=True),
+        contract_result("normal", confidence_score=float("nan")),
+        contract_result("normal", explanation="feature list"),
+        contract_result("normal", unexpected_field="x"),
+        contract_result("normal", company_id=2),
+        contract_result("normal", factory_id=2),
+        contract_result("normal", uploaded_dataset_id=999),
+        contract_result("x" * 101),
+    ],
+    ids=[
+        "none",
+        "dict-not-list",
+        "empty-list",
+        "too-many-results",
+        "result-not-object",
+        "missing-model-name",
+        "empty-label",
+        "blank-label",
+        "confidence-string",
+        "confidence-bool",
+        "confidence-nan",
+        "explanation-not-object",
+        "unknown-field",
+        "output-sets-company-id",
+        "output-sets-factory-id",
+        "output-sets-dataset-id",
+        "label-too-long",
+    ]
+)
+def test_ml_predict_rejects_malformed_inference_output(
+    test_environment,
+    monkeypatch,
+    bad_output
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=bad_output)
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "ML inference returned an invalid result"
+    }
+    assert count_predictions_and_notifications() == (0, 0)
+
+
+def test_ml_predict_accepts_confidence_outside_zero_to_one(
+    test_environment,
+    monkeypatch
+):
+    # No range is assumed until the ML team defines confidence semantics.
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(
+        monkeypatch,
+        result=contract_result("normal", confidence_score=-3.5)
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["prediction"]["confidence_score"] == -3.5
+
+
+def test_ml_predict_unexpected_inference_error_is_generic_500(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(
+        monkeypatch,
+        error=RuntimeError("secret internal path C:/models/x.pkl")
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "ML inference failed"}
+    assert "secret" not in response.text
+    assert count_predictions_and_notifications() == (0, 0)
+
+
+def test_ml_predict_model_not_configured_saves_nothing(test_environment):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    # The real, unconfigured inference service is used here.
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "ML model is not configured yet"}
+    assert count_predictions_and_notifications() == (0, 0)
+
+
+@pytest.mark.parametrize("user_key", ["admin_id", "analyst_id"])
+def test_ml_predict_foreign_dataset_never_reaches_inference(
+    test_environment,
+    monkeypatch,
+    user_key
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company2_id"],
+        data["company2_factory_id"],
+        data["foreign_user_id"]
+    )
+
+    calls = []
+    mock_inference(
+        monkeypatch,
+        result=contract_result("malicious"),
+        calls=calls
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data[user_key]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Dataset not found"}
+    assert calls == []
+    assert count_predictions_and_notifications() == (0, 0)
+
+
+def test_ml_predict_super_admin_persists_under_dataset_company(
+    test_environment,
+    monkeypatch
+):
+    # The Super Admin belongs to Company Two; the dataset to Company One.
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=contract_result("malicious"))
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["super_admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 200
+
+    prediction = response.json()["prediction"]
+
+    assert prediction["company_id"] == data["company1_id"]
+    assert prediction["factory_id"] == data["company1_factory_id"]
+    assert prediction["uploaded_dataset_id"] == dataset_id
+
+    db = TestingSessionLocal()
+
+    try:
+        notification = db.query(Notification).one()
+
+        assert notification.company_id == data["company1_id"]
+        assert notification.company_id != data["company2_id"]
+        assert notification.notification_type == "critical"
+
+    finally:
+        db.close()
+
+
+def test_ml_predict_ignores_client_supplied_ownership_fields(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=contract_result("normal"))
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={
+            "dataset_id": dataset_id,
+            "record_index": 0,
+            "company_id": data["company2_id"],
+            "factory_id": data["company2_factory_id"],
+            "uploaded_dataset_id": 999
+        }
+    )
+
+    assert response.status_code == 200
+
+    prediction = response.json()["prediction"]
+
+    assert prediction["company_id"] == data["company1_id"]
+    assert prediction["factory_id"] == data["company1_factory_id"]
+    assert prediction["uploaded_dataset_id"] == dataset_id
+
+
+def test_prediction_service_rejects_record_index_outside_dataset(
+    test_environment
+):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"],
+            records_count=2
+        )
+
+        with pytest.raises(ValueError, match="outside the dataset range"):
+            save_prediction_and_notification(
+                db=db,
+                dataset=dataset,
+                prediction_data=PredictionCreate(
+                    uploaded_dataset_id=dataset.id,
+                    record_index=2,
+                    model_name="Test Security Model",
+                    prediction_label="malicious"
+                )
+            )
+
+        assert db.query(Prediction).count() == 0
+        assert db.query(Notification).count() == 0
+
+    finally:
+        db.close()
+
+
+def test_prediction_service_rejects_mismatched_dataset_id(test_environment):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        with pytest.raises(ValueError, match="does not belong"):
+            save_prediction_and_notification(
+                db=db,
+                dataset=dataset,
+                prediction_data=PredictionCreate(
+                    uploaded_dataset_id=dataset.id + 100,
+                    record_index=0,
+                    model_name="Test Security Model",
+                    prediction_label="malicious"
+                )
+            )
+
+        assert db.query(Prediction).count() == 0
+
+    finally:
+        db.close()
+
+
+def test_ml_predict_allows_dataset_of_inactive_factory(
+    test_environment,
+    monkeypatch
+):
+    # Historical datasets stay available for forensic analysis.
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    db = TestingSessionLocal()
+
+    try:
+        factory = db.query(Factory).filter(
+            Factory.id == data["company1_factory_id"]
+        ).one()
+        factory.is_active = False
+        db.commit()
+
+    finally:
+        db.close()
+
+    mock_inference(monkeypatch, result=contract_result("malicious"))
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["analyst_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 200
+
+    prediction = response.json()["prediction"]
+
+    assert prediction["company_id"] == data["company1_id"]
+    assert prediction["factory_id"] == data["company1_factory_id"]
+    assert count_predictions_and_notifications() == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "factory_key",
+    ["company2_factory_id", None],
+    ids=["factory-of-another-company", "missing-factory"]
+)
+def test_ml_predict_rejects_dataset_without_valid_factory(
+    test_environment,
+    monkeypatch,
+    factory_key
+):
+    client, data = test_environment
+    factory_id = data[factory_key] if factory_key else 9999
+
+    # A Company One dataset whose factory is not a Company One factory.
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        factory_id,
+        data["admin_id"]
+    )
+
+    calls = []
+    mock_inference(
+        monkeypatch,
+        result=contract_result("malicious"),
+        calls=calls
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Dataset is not linked to a valid factory"
+    }
+    assert calls == []
+    assert count_predictions_and_notifications() == (0, 0)
+
+
+# ============================================================
+# Severity source and post-commit read-back tests
+# ============================================================
+
+@pytest.mark.parametrize(
+    "label, raw_output",
+    [
+        ("normal", {"status": "critical"}),
+        ("normal", {"status": "suspicious"}),
+        ("unreviewed-model-label", {"status": "attack"}),
+    ],
+    ids=["normal-raw-critical", "normal-raw-suspicious", "unknown-label"]
+)
+def test_ml_predict_severity_ignores_raw_output_status(
+    test_environment,
+    monkeypatch,
+    label,
+    raw_output
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(
+        monkeypatch,
+        result=contract_result(label, raw_output=raw_output)
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["prediction"]["prediction_output"] == raw_output
+    assert count_predictions_and_notifications() == (1, 0)
+
+
+def fail_on_refresh(monkeypatch):
+    def failing_refresh(self, instance, *args, **kwargs):
+        raise RuntimeError("simulated read failure")
+
+    monkeypatch.setattr("sqlalchemy.orm.Session.refresh", failing_refresh)
+
+
+def test_prediction_service_refresh_failure_after_commit_keeps_save(
+    test_environment,
+    monkeypatch
+):
+    _, data = test_environment
+    db = TestingSessionLocal()
+
+    try:
+        dataset = create_rbac_test_dataset(
+            db,
+            data["company1_id"],
+            data["company1_factory_id"],
+            data["admin_id"]
+        )
+
+        prediction_data = PredictionCreate(
+            uploaded_dataset_id=dataset.id,
+            record_index=0,
+            model_name="Test Security Model",
+            prediction_label="malicious"
+        )
+
+        fail_on_refresh(monkeypatch)
+
+        # Must not raise: the transaction was already committed.
+        prediction = save_prediction_and_notification(
+            db=db,
+            dataset=dataset,
+            prediction_data=prediction_data
+        )
+
+        assert prediction is not None
+
+    finally:
+        db.close()
+
+    monkeypatch.undo()
+
+    db = TestingSessionLocal()
+
+    try:
+        saved = db.query(Prediction).one()
+        notification = db.query(Notification).one()
+
+        assert saved.prediction_label == "malicious"
+        assert saved.company_id == data["company1_id"]
+        assert notification.prediction_id == saved.id
+        assert notification.notification_type == "critical"
+
+    finally:
+        db.close()
+
+
+def test_ml_predict_refresh_failure_after_commit_reports_success(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=contract_result("malicious"))
+    fail_on_refresh(monkeypatch)
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    monkeypatch.undo()
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    db = TestingSessionLocal()
+
+    try:
+        saved = db.query(Prediction).one()
+
+        assert body["prediction_id"] == saved.id
+        assert db.query(Notification).count() == 1
+
+    finally:
+        db.close()
+
+
+def test_ml_predict_unreadable_saved_prediction_reports_success(
+    test_environment,
+    monkeypatch
+):
+    client, data = test_environment
+    dataset_id = make_ml_dataset(
+        data["company1_id"],
+        data["company1_factory_id"],
+        data["admin_id"]
+    )
+
+    mock_inference(monkeypatch, result=contract_result("suspicious"))
+
+    def failing_model_validate(*args, **kwargs):
+        raise RuntimeError("simulated read failure")
+
+    monkeypatch.setattr(
+        "app.api.ml.PredictionResponse.model_validate",
+        failing_model_validate
+    )
+
+    response = client.post(
+        "/ml/predict",
+        headers=make_headers(data["admin_id"]),
+        json={"dataset_id": dataset_id, "record_index": 0}
+    )
+
+    monkeypatch.undo()
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["dataset_id"] == dataset_id
+    assert body["record_index"] == 0
+    assert body["result"]["prediction_label"] == "suspicious"
+    assert body["prediction"] is None
+
+    db = TestingSessionLocal()
+
+    try:
+        saved = db.query(Prediction).one()
+        notification = db.query(Notification).one()
+
+        assert body["prediction_id"] == saved.id
+        assert notification.prediction_id == saved.id
+        assert notification.notification_type == "warning"
+
+    finally:
+        db.close()
