@@ -1,8 +1,9 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.dependencies import get_db, require_role, is_super_admin
+from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
 from app.models.factory import Factory
 from app.models.network_event import NetworkEvent
@@ -92,6 +93,8 @@ def create_network_event(
     response_model=list[NetworkEventResponse]
 )
 def get_network_events(
+    response: Response,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     current_user: User = Depends(
         require_role("Admin", "Security Analyst")
@@ -106,8 +109,10 @@ def get_network_events(
             NetworkEvent.company_id == current_user.company_id
         )
 
-    events = query.order_by(
-        NetworkEvent.created_at.desc()
-    ).all()
+    # Newest first; the id breaks ties so pages never overlap.
+    query = query.order_by(
+        NetworkEvent.created_at.desc(),
+        NetworkEvent.id.desc()
+    )
 
-    return events
+    return paginate(query, pagination, response)

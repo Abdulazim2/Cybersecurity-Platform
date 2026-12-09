@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
@@ -6,6 +6,7 @@ from app.core.dependencies import (
     require_role,
     is_super_admin
 )
+from app.core.pagination import Pagination, paginate, pagination_params
 
 from app.models.user import User
 from app.models.prediction import Prediction
@@ -52,6 +53,8 @@ def create_prediction(
     response_model=list[PredictionResponse]
 )
 def get_predictions(
+    response: Response,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     current_user: User = Depends(
         require_role("Admin", "Security Analyst")
@@ -66,9 +69,12 @@ def get_predictions(
             Prediction.company_id == current_user.company_id
         )
 
-    return query.order_by(
-        Prediction.created_at.desc()
-    ).all()
+    query = query.order_by(
+        Prediction.created_at.desc(),
+        Prediction.id.desc()
+    )
+
+    return paginate(query, pagination, response)
 
 
 @router.get(
