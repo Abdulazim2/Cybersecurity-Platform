@@ -1,6 +1,10 @@
-
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import CORS_ORIGINS, ENABLE_API_DOCS
 from app.database.connection import test_database_connection
 
 from app.api.auth import router as auth_router
@@ -13,35 +17,84 @@ from app.api.predictions import router as predictions_router
 from app.api.dashboard import router as dashboard_router
 from app.api.roles import router as roles_router
 from app.api.sensors import router as sensors_router
-from fastapi.middleware.cors import CORSMiddleware
+from app.api.notifications import router as notifications_router
+from app.api.ml import router as ml_router
+from app.services.ml_inference_service import (
+    MLModelUnavailableError,
+    get_model_adapter,
+)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Load the ML model once at startup instead of on the first request.
+    # A broken model never stops the API: /ml/status reports "error".
+    try:
+        get_model_adapter()
+    except MLModelUnavailableError:
+        pass
+
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="AI Cybersecurity Monitoring Platform",
     description="Backend API for Industrial Cybersecurity Monitoring",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
 )
-# Configure CORS for Frontend
+
+# Configure CORS for the frontend (origins come from CORS_ORIGINS).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Sensor-Token"],
 )
 
-# Register Authentication routes
+
+# The interactive docs load scripts and styles from a CDN, so they get a
+# looser CSP than the JSON API, which never serves active content.
+DOCS_PATHS = ("/docs", "/redoc")
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+
+    if not request.url.path.startswith(DOCS_PATHS):
+        response.headers.setdefault("Content-Security-Policy", API_CSP)
+        # API responses carry tenant data: never cache them.
+        response.headers.setdefault("Cache-Control", "no-store")
+
+    if request.url.scheme == "https":
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains"
+        )
+
+    return response
+
+
 app.include_router(auth_router)
-
-# Register Users routes
 app.include_router(users_router)
-
-# Register Companies routes
 app.include_router(companies_router)
-
-# Register Factories routes
 app.include_router(factories_router)
 app.include_router(sensors_router)
 app.include_router(network_events_router)
@@ -49,6 +102,9 @@ app.include_router(data_upload_router)
 app.include_router(predictions_router)
 app.include_router(dashboard_router)
 app.include_router(roles_router)
+app.include_router(notifications_router)
+app.include_router(ml_router)
+
 
 @app.get("/")
 def home():
@@ -77,10 +133,3 @@ def health_check():
         "database": database_status,
         "last_check": datetime.now(timezone.utc).isoformat()
     }
-
-from app.api.notifications import router as notifications_router
-
-app.include_router(notifications_router)
-
-from app.api.ml import router as ml_router
-app.include_router(ml_router)

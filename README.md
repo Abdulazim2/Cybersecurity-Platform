@@ -29,15 +29,17 @@ It is designed to support multiple companies and factories through centralized m
 
 ## Main Features
 
-- Secure authentication using JWT.
-- Role-Based Access Control (RBAC).
+- Secure authentication using JWT (Argon2 password hashing).
+- Login brute-force protection and automatic sign-out on expired sessions.
+- Role-Based Access Control (RBAC) with strict company scoping.
 - Multi-company and factory management.
 - Security dataset uploading and validation.
 - CSV and JSON data ingestion.
 - Network event monitoring.
 - Security notifications and alerts.
 - Dashboard statistics and security analytics.
-- AI prediction integration architecture.
+- Factory sensor ingestion with per-sensor tokens.
+- Pluggable ML model adapter, ready for the trained model.
 
 ## Supported Security Datasets
 
@@ -64,7 +66,9 @@ The intended classification categories are:
 - Suspicious
 - Attack
 
-*The machine learning models and their integration are part of the project's planned development workflow.*
+The backend is ready for the trained model: the ML team plugs it in with one
+adapter file and one setting, with no route, database or frontend change.
+See [docs/ML_INTEGRATION.md](docs/ML_INTEGRATION.md).
 
 ## Technology Stack
 
@@ -80,7 +84,8 @@ The intended classification categories are:
 - React
 - TypeScript
 - Vite
-- CSS
+- Tailwind CSS
+- Recharts
 
 **AI & Machine Learning**
 - Python
@@ -93,15 +98,131 @@ The intended classification categories are:
 - Visual Studio Code
 - Google Colab
 
+## Getting Started
+
+### Requirements
+
+- Python 3.10
+- PostgreSQL
+- Node.js (current LTS)
+
+### Backend
+
+From the `backend` folder in PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt -c constraints.txt
+python -m pip install -r requirements-dev.txt -c constraints.txt
+Copy-Item .env.example .env
+```
+
+Edit `backend/.env`: set `DATABASE_URL` and a random `SECRET_KEY` of at
+least 32 characters:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Create the database schema and start the API:
+
+```powershell
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+The API runs at `http://127.0.0.1:8000`; interactive docs are at `/docs`.
+
+### Frontend
+
+From the `frontend` folder:
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+npm run dev
+```
+
+The dashboard runs at `http://localhost:5173`. `VITE_API_URL` in
+`frontend/.env` points to the backend.
+
+## Configuration
+
+Backend settings are read from `backend/.env` and validated at startup
+(`backend/app/core/config.py`). The API refuses to start with a missing or
+weak setting.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `SECRET_KEY` | required | JWT signing key, at least 32 characters |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime (1–1440) |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed frontend origins, comma-separated; `*` is rejected |
+| `ENABLE_API_DOCS` | `true` | Set `false` in production to hide `/docs`, `/redoc`, `/openapi.json` |
+| `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | Failed logins before a temporary lock |
+| `LOGIN_LOCKOUT_SECONDS` | `900` | Lock and counting window, in seconds |
+| `ML_MODEL_ADAPTER` | empty | Trained model adapter, e.g. `app.ml.adapters.indushield_adapter:create_adapter` |
+
+## Security Controls
+
+- **Authentication:** Argon2 password hashing; short-lived HS256 JWTs that
+  must carry `exp` and `sub`; inactive accounts are rejected on every request.
+- **Brute-force protection:** a client IP and login name pair is locked
+  (HTTP 429 with `Retry-After`) after repeated failures. Unknown accounts
+  cost the same time as real ones, so response timing does not reveal
+  which accounts exist. The counter is kept in process memory; use a shared
+  store such as Redis when running several API workers.
+- **Authorization:** role checks on every route, and company and factory
+  IDs always come from trusted database rows, never from the request.
+- **Sensors:** random per-sensor tokens, stored only as SHA-256 hashes and
+  compared in constant time.
+- **HTTP hardening:** strict CSP, `nosniff`, `X-Frame-Options: DENY`,
+  `no-referrer`, `Cache-Control: no-store` on API responses, HSTS over
+  HTTPS, and a CORS allow-list.
+- **ML safety:** model output is validated against a strict contract before
+  anything is stored, and model errors never leak internal details.
+
 ## Running the Backend Tests
 
 Run the test suite from the `backend` folder in PowerShell:
 
 ```powershell
-.\venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
 The tests never use the real PostgreSQL database. `backend/conftest.py` forces an in-memory SQLite database, blocks any connection to another database engine, and skips local helper scripts such as `test_database.py` and `test_users.py`, which write to the configured database. `backend/pytest.ini` defines where tests are collected.
+
+## Checking the Frontend
+
+From the `frontend` folder:
+
+```powershell
+npm run lint
+npm run build
+```
+
+## Project Structure
+
+```
+backend/
+  app/
+    api/        REST routes (auth, users, companies, factories, sensors,
+                data upload, network events, predictions, ML, dashboard)
+    core/       settings, security, RBAC dependencies, login rate limiter
+    ml/         ML model adapters (plug the trained model in here)
+    models/     SQLAlchemy models
+    schemas/    Pydantic request/response schemas
+    services/   ingestion, inference, predictions, notifications
+  alembic/      database migrations
+frontend/
+  src/
+    pages/      one component per dashboard page
+    components/ sidebar, notifications menu, global search
+    services/   API client (token handling, session expiry)
+docs/
+  ML_INTEGRATION.md   guide for the ML team
+```
 
 ## Project Architecture
 

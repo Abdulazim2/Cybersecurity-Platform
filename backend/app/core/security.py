@@ -1,27 +1,24 @@
-
-from dotenv import load_dotenv
-
-load_dotenv()
-
-import os
 import jwt
 
 from datetime import datetime, timedelta, timezone
 from pwdlib import PasswordHash
 
+from app.core.config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    JWT_ALGORITHM,
+    SECRET_KEY,
+)
+
 
 # Password hashing configuration
 password_hash = PasswordHash.recommended()
 
+ALGORITHM = JWT_ALGORITHM
+ACCESS_TOKEN_TYPE = "access"
 
-# JWT configuration
-SECRET_KEY = os.getenv("SECRET_KEY")
-
-if not SECRET_KEY:
-    raise RuntimeError("SECRET_KEY is missing from environment variables")
-
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+# Verified against when a login names an unknown user, so a failed
+# login takes the same time whether or not the account exists.
+_DUMMY_PASSWORD_HASH = password_hash.hash("indushield-timing-equalizer")
 
 
 # Hash a password
@@ -34,15 +31,23 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
+# Spend the same work as a real password check (anti user enumeration)
+def verify_dummy_password(plain_password: str) -> None:
+    password_hash.verify(plain_password, _DUMMY_PASSWORD_HASH)
+
+
 # Create JWT access token
 def create_access_token(data: dict) -> str:
     to_encode = data.copy()
 
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
-    )
+    issued_at = datetime.now(timezone.utc)
+    expire = issued_at + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 
-    to_encode.update({"exp": expire})
+    to_encode.update({
+        "exp": expire,
+        "iat": issued_at,
+        "type": ACCESS_TOKEN_TYPE
+    })
 
     token = jwt.encode(
         to_encode,
@@ -59,12 +64,19 @@ def decode_access_token(token: str):
         payload = jwt.decode(
             token,
             SECRET_KEY,
-            algorithms=[ALGORITHM]
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]}
         )
-        return payload
 
     except jwt.InvalidTokenError:
         return None
+
+    # Tokens without a type claim are accepted for backward compatibility
+    # with tokens issued before it was added; any other type is rejected.
+    if payload.get("type", ACCESS_TOKEN_TYPE) != ACCESS_TOKEN_TYPE:
+        return None
+
+    return payload
 
 # ==========================================
 # Factory Sensor Security
