@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   BrainCircuit,
   CalendarDays,
@@ -54,6 +55,14 @@ export default function OverviewPage({
   onTimeRangeChange,
   onNavigate,
 }: OverviewPageProps) {
+  // Current time for the header date and chart window, refreshed every minute.
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 60_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
   const stats = [
     {
       label: 'Total Datasets',
@@ -88,7 +97,7 @@ export default function OverviewPage({
 
   // Build chart data from real network events.
   // Use event_time first and created_at as a fallback.
-  const chartNow = new Date()
+  const chartNow = now
   const chartHours = hoursByRange[selectedTimeRange]
 
   const chartStart = chartHours === 0
@@ -145,7 +154,7 @@ export default function OverviewPage({
     <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
     <div>
       <p className="text-xs font-medium text-[#82909C]">
-        {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).toUpperCase()}
+        {now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).toUpperCase()}
       </p>
 
       <h1 className="mt-2 text-2xl font-semibold tracking-tight">

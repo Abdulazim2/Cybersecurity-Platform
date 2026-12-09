@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_db, get_current_user, is_super_admin
+from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
 from app.models.notification import Notification, NotificationRead
 from app.schemas.notification import NotificationResponse
@@ -27,24 +28,47 @@ def get_visible_notifications_query(db, current_user):
     )
 
     return query
+
+
+def read_notification_ids_query(db, current_user):
+    """IDs of notifications the current user has marked as read."""
+    return db.query(NotificationRead.notification_id).filter(
+        NotificationRead.user_id == current_user.id,
+        NotificationRead.is_read.is_(True)
+    )
+
+
 @router.get("/", response_model=list[NotificationResponse])
 def get_notifications(
+    response: Response,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    results = get_visible_notifications_query(
+    query = get_visible_notifications_query(
         db, current_user
-    ).order_by(Notification.created_at.desc()).all()
+    ).order_by(
+        Notification.created_at.desc(),
+        Notification.id.desc()
+    )
 
-    response = []
+    results = paginate(query, pagination, response)
+
+    # One query for the read state of the whole page (no N+1).
+    page_ids = [notification.id for notification in results]
+    read_ids = set()
+
+    if page_ids:
+        read_ids = {
+            row.notification_id
+            for row in read_notification_ids_query(db, current_user).filter(
+                NotificationRead.notification_id.in_(page_ids)
+            )
+        }
+
+    items = []
 
     for notification in results:
-        read_record = db.query(NotificationRead).filter(
-            NotificationRead.notification_id == notification.id,
-            NotificationRead.user_id == current_user.id,
-            NotificationRead.is_read == True
-        ).first()
-
         item = NotificationResponse(
             id=notification.id,
             company_id=notification.company_id,
@@ -52,13 +76,13 @@ def get_notifications(
             title=notification.title,
             message=notification.message,
             notification_type=notification.notification_type,
-            is_read=read_record is not None,
+            is_read=notification.id in read_ids,
             created_at=notification.created_at
         )
 
-        response.append(item)
+        items.append(item)
 
-    return response
+    return items
 
 
 @router.get("/unread-count")
@@ -66,21 +90,14 @@ def get_unread_count(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    notifications = get_visible_notifications_query(
+    # Counted in the database in one query.
+    unread_count = get_visible_notifications_query(
         db, current_user
-    ).all()
-
-    unread_count = 0
-
-    for notification in notifications:
-        read_record = db.query(NotificationRead).filter(
-            NotificationRead.notification_id == notification.id,
-            NotificationRead.user_id == current_user.id,
-            NotificationRead.is_read == True
-        ).first()
-
-        if read_record is None:
-            unread_count += 1
+    ).filter(
+        ~Notification.id.in_(
+            read_notification_ids_query(db, current_user).scalar_subquery()
+        )
+    ).count()
 
     return {"unread_count": unread_count}
 

@@ -1,8 +1,9 @@
-﻿from fastapi import APIRouter, Depends, File, Form, HTTPException, status, UploadFile
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, status, UploadFile
+from sqlalchemy.orm import Session, defer
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.dependencies import get_db, require_role, is_super_admin
+from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
 from app.models.factory import Factory
 from app.models.uploaded_dataset import UploadedDataset
@@ -150,17 +151,27 @@ async def upload_dataset(
 
 @router.get("/")
 def get_uploaded_datasets(
+    response: Response,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     current_user: User = Depends(
         require_role("Admin", "Security Analyst")
     )
 ):
-    datasets = get_dataset_query(
+    # The list shows metadata only: never load the (large) records
+    # and columns JSON of every dataset.
+    query = get_dataset_query(
         db=db,
         current_user=current_user
+    ).options(
+        defer(UploadedDataset.records),
+        defer(UploadedDataset.columns)
     ).order_by(
-        UploadedDataset.created_at.desc()
-    ).all()
+        UploadedDataset.created_at.desc(),
+        UploadedDataset.id.desc()
+    )
+
+    datasets = paginate(query, pagination, response)
 
     return [
         {
