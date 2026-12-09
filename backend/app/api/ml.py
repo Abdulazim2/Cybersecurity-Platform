@@ -1,11 +1,16 @@
-﻿import logging
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, require_role, is_super_admin
+from app.core.dependencies import (
+    get_current_user,
+    get_db,
+    is_super_admin,
+    require_role
+)
 from app.models.factory import Factory
 from app.models.user import User
 from app.models.uploaded_dataset import UploadedDataset
@@ -30,7 +35,9 @@ class MLPredictionRequest(BaseModel):
 
 
 @router.get("/status")
-def get_ml_status():
+def get_ml_status(
+    current_user: User = Depends(get_current_user)
+):
     return get_ml_pipeline_status()
 
 

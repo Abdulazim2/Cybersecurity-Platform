@@ -66,3 +66,16 @@ def pytest_sessionstart(session):
             "Refusing to run tests: the application engine points to "
             f"'{backend}', not an in-memory SQLite database."
         )
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_login_rate_limiter():
+    """Keep login brute-force counters from leaking between tests."""
+    from app.api.auth import login_limiter
+
+    login_limiter.reset()
+    yield
+    login_limiter.reset()

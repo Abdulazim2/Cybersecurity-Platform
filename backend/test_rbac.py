@@ -3774,11 +3774,22 @@ def test_upload_normalizes_filename_before_saving(test_environment):
 def test_ml_status_reports_model_not_configured(test_environment):
     client, data = test_environment
 
-    response = client.get("/ml/status")
+    response = client.get(
+        "/ml/status",
+        headers=make_headers(data["analyst_id"])
+    )
 
     assert response.status_code == 200
     assert response.json()["status"] == "not_configured"
     assert response.json()["model_loaded"] is False
+
+
+def test_ml_status_rejects_unauthenticated_request(test_environment):
+    client, data = test_environment
+
+    response = client.get("/ml/status")
+
+    assert response.status_code == 401
 
 
 # Test 2: Unauthenticated users cannot request ML predictions

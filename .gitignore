@@ -73,4 +73,3 @@ frontend/src/*.before-*.tsx
 frontend/src/*.before-*.css
 backend/test_database.py
 backend/.venv_test/
-backend/app/core/config.py
