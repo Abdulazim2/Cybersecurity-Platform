@@ -1,10 +1,10 @@
 
 import { useState } from 'react';
 import { ShieldCheck, LockKeyhole, Mail, Eye, EyeOff, Loader2 } from 'lucide-react';
-import api from '../services/api';
+import api, { clearAccessToken, setAccessToken } from '../services/api';
 
 interface LoginProps {
-  onLoginSuccess: () => void;
+  onLoginSuccess: () => void | Promise<void>;
 }
 
 function Login({ onLoginSuccess }: LoginProps) {
@@ -30,15 +30,16 @@ function Login({ onLoginSuccess }: LoginProps) {
         },
       });
 
-      sessionStorage.setItem('access_token', response.data.access_token);
+      setAccessToken(response.data.access_token);
 
-      await api.get('/auth/me');
-
-      onLoginSuccess();
+      // Loads the profile and opens the dashboard.
+      await onLoginSuccess();
     } catch (err: any) {
-      sessionStorage.removeItem('access_token');
+      clearAccessToken();
 
-      if (err.response?.status === 401) {
+      if (err.response?.status === 429) {
+        setError('Too many failed attempts. Please wait a few minutes and try again.');
+      } else if (err.response?.status === 401) {
         setError('Incorrect email/username or password.');
       } else if (err.response?.status === 403) {
         setError('Your account is inactive. Contact the administrator.');
