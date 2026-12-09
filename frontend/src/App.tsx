@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Menu, Search } from 'lucide-react'
 
 import GlobalSearch from './components/GlobalSearch'
 import NotificationsMenu from './components/NotificationsMenu'
@@ -7,6 +7,7 @@ import Sidebar from './components/Sidebar'
 import { hoursByRange, REFRESH_INTERVAL_MS } from './constants'
 import Login from './pages/Login'
 import api, { clearAccessToken, getAccessToken, onSessionExpired } from './services/api'
+import { getNotificationsEnabled, setNotificationsEnabled } from './utils/preferences'
 import type {
   CompanyItem,
   CurrentUser,
@@ -47,6 +48,17 @@ function App() {
   // Notifications
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [notificationsEnabled, setNotificationsEnabledState] = useState(
+    getNotificationsEnabled
+  )
+
+  // Mobile navigation drawer
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false)
+
+  const handleNotificationsEnabledChange = (enabled: boolean) => {
+    setNotificationsEnabled(enabled)
+    setNotificationsEnabledState(enabled)
+  }
 
   // Overview data
   const [dashboardStats, setDashboardStats] = useState<DashboardStatistics | null>(null)
@@ -71,6 +83,7 @@ function App() {
     setCurrentUser(null)
     setIsAuthenticated(false)
     setIsGlobalSearchOpen(false)
+    setIsMobileNavOpen(false)
     setActivePage('Overview')
   }, [])
 
@@ -112,6 +125,7 @@ function App() {
 
       if (event.key === 'Escape') {
         setIsGlobalSearchOpen(false)
+        setIsMobileNavOpen(false)
       }
     }
 
@@ -167,9 +181,9 @@ function App() {
     }
   }, [isAuthenticated, currentUser?.role_name])
 
-  // Load notifications and unread count
+  // Load notifications and unread count (only while alerts are enabled)
   useEffect(() => {
-    if (!isAuthenticated) return
+    if (!isAuthenticated || !notificationsEnabled) return
 
     const loadNotifications = async () => {
       try {
@@ -190,7 +204,7 @@ function App() {
     const interval = window.setInterval(loadNotifications, REFRESH_INTERVAL_MS)
 
     return () => window.clearInterval(interval)
-  }, [isAuthenticated])
+  }, [isAuthenticated, notificationsEnabled])
 
   // Dashboard statistics for the selected time range
   useEffect(() => {
@@ -274,7 +288,10 @@ function App() {
 
     const loadNetworkEvents = async () => {
       try {
-        const response = await api.get<NetworkEvent[]>('/network-events/')
+        // Newest events, enough for the overview chart and monitoring table.
+        const response = await api.get<NetworkEvent[]>('/network-events/', {
+          params: { limit: 1000 },
+        })
         setNetworkEvents(response.data)
       } catch (error) {
         console.error('Failed to load network events:', error)
@@ -355,7 +372,13 @@ function App() {
   const renderPage = () => {
     switch (activePage) {
       case 'Settings':
-        return <SettingsPage onNavigate={setActivePage} />
+        return (
+          <SettingsPage
+            onNavigate={setActivePage}
+            notificationsEnabled={notificationsEnabled}
+            onNotificationsEnabledChange={handleNotificationsEnabledChange}
+          />
+        )
 
       case 'My Profile':
         return <ProfilePage currentUser={currentUser} onNavigate={setActivePage} />
@@ -432,11 +455,25 @@ function App() {
         currentUser={currentUser}
         onNavigate={setActivePage}
         onSignOut={signOut}
+        mobileOpen={isMobileNavOpen}
+        onCloseMobile={() => setIsMobileNavOpen(false)}
       />
 
       <main className="min-h-screen lg:ml-[250px]">
         <header className="flex h-[76px] items-center justify-between border-b border-[#E5E9ED] bg-white px-5 sm:px-8">
-          <div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsMobileNavOpen(true)}
+              className="rounded-md border border-[#E5E9ED] p-2 text-[#687684] transition hover:bg-[#F4F6F8] lg:hidden"
+              aria-label="Open navigation menu"
+              aria-controls="app-sidebar"
+              aria-expanded={isMobileNavOpen}
+            >
+              <Menu size={18} />
+            </button>
+
+            <div>
             <p className="text-[11px] text-[#89939D]">
               Workspace / {activePage}
             </p>
@@ -444,6 +481,7 @@ function App() {
             <h2 className="mt-1 text-lg font-semibold">
               {activePage}
             </h2>
+            </div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -464,6 +502,7 @@ function App() {
               notifications={notifications}
               unreadCount={unreadCount}
               onMarkAsRead={(id) => void handleMarkAsRead(id)}
+              enabled={notificationsEnabled}
             />
 
             <div className="hidden items-center gap-2 rounded-md bg-[#F4F6F8] px-3 py-2 sm:flex">

@@ -9,18 +9,42 @@ type SidebarProps = {
   currentUser: CurrentUser | null
   onNavigate: NavigateFn
   onSignOut: () => void
+  mobileOpen: boolean
+  onCloseMobile: () => void
 }
 
 export default function Sidebar({
   activePage,
   currentUser,
-  onNavigate,
+  onNavigate: navigateTo,
   onSignOut,
+  mobileOpen,
+  onCloseMobile,
 }: SidebarProps) {
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
 
+  // On small screens the sidebar is a drawer: close it after navigating.
+  const onNavigate: NavigateFn = (page) => {
+    navigateTo(page)
+    onCloseMobile()
+  }
+
   return (
-    <aside className="fixed inset-y-0 left-0 z-20 hidden w-[250px] flex-col border-r border-[#E5E9ED] bg-white lg:flex">
+    <>
+    {mobileOpen && (
+      <div
+        className="fixed inset-0 z-30 bg-[#17232D]/45 lg:hidden"
+        aria-hidden="true"
+        onClick={onCloseMobile}
+      />
+    )}
+
+    <aside
+      id="app-sidebar"
+      className={`fixed inset-y-0 left-0 z-40 w-[250px] flex-col border-r border-[#E5E9ED] bg-white lg:z-20 lg:flex ${
+        mobileOpen ? 'flex' : 'hidden'
+      }`}
+    >
 
       <div className="flex h-[76px] items-center gap-3 border-b border-[#E9EDF0] px-6">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#203D50] text-white">
@@ -172,5 +196,6 @@ export default function Sidebar({
 
       </div>
     </aside>
+    </>
   )
 }

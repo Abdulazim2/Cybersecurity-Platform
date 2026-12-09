@@ -7,12 +7,14 @@ type NotificationsMenuProps = {
   notifications: Notification[]
   unreadCount: number
   onMarkAsRead: (notificationId: number) => void
+  enabled: boolean
 }
 
 export default function NotificationsMenu({
   notifications,
   unreadCount,
   onMarkAsRead,
+  enabled,
 }: NotificationsMenuProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
 
@@ -25,7 +27,7 @@ export default function NotificationsMenu({
     >
     <Bell size={18} />
 
-    {unreadCount > 0 && (
+    {enabled && unreadCount > 0 && (
     <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C56B56] px-1 text-[10px] font-bold text-white">
     {unreadCount > 99 ? '99+' : unreadCount}
     </span>
@@ -53,11 +55,13 @@ export default function NotificationsMenu({
     </div>
 
     <div className="max-h-[400px] overflow-y-auto">
-    {notifications.length === 0 ? (
+    {!enabled || notifications.length === 0 ? (
     <div className="px-4 py-10 text-center">
     <Bell className="mx-auto mb-2 text-[#AAB4BD]" size={25} />
     <p className="text-sm text-[#687684]">
-      No notifications yet
+      {enabled
+        ? 'No notifications yet'
+        : 'Notifications are turned off in Settings'}
     </p>
     </div>
     ) : (
