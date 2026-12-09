@@ -5,8 +5,7 @@
 #
 #   python -m pip install -r requirements.txt -c constraints.txt
 #
-# Supported Python: 3.10 (current runtime). Every pin also ships
-# Python 3.13 wheels for the planned upgrade.
+# Supported Python: 3.14 (the version CI tests on).
 fastapi==0.162.0
 uvicorn==0.54.0
 SQLAlchemy==2.0.55

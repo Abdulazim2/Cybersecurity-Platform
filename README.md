@@ -102,7 +102,7 @@ See [docs/ML_INTEGRATION.md](docs/ML_INTEGRATION.md).
 
 ### Requirements
 
-- Python 3.10
+- Python 3.14
 - PostgreSQL
 - Node.js (current LTS)
 
@@ -111,7 +111,7 @@ See [docs/ML_INTEGRATION.md](docs/ML_INTEGRATION.md).
 From the `backend` folder in PowerShell:
 
 ```powershell
-python -m venv .venv
+py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt -c constraints.txt
 python -m pip install -r requirements-dev.txt -c constraints.txt
