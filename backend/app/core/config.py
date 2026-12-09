@@ -122,3 +122,35 @@ LOGIN_MAX_FAILED_ATTEMPTS = _read_int(
 LOGIN_LOCKOUT_SECONDS = _read_int(
     "LOGIN_LOCKOUT_SECONDS", default=900, minimum=1, maximum=86400
 )
+
+
+# Optional "module:factory" path of the trained model adapter. The module
+# must live in ML_ADAPTER_PACKAGE. Empty means no model is configured.
+ML_ADAPTER_PACKAGE = "app.ml.adapters"
+
+
+def _read_ml_model_adapter() -> str | None:
+    value = (os.getenv("ML_MODEL_ADAPTER") or "").strip()
+
+    if not value:
+        return None
+
+    module_path, separator, attribute = value.partition(":")
+
+    if (
+        not separator
+        or not attribute.isidentifier()
+        or not module_path.startswith(ML_ADAPTER_PACKAGE + ".")
+        or not all(
+            part.isidentifier() for part in module_path.split(".")
+        )
+    ):
+        raise RuntimeError(
+            "ML_MODEL_ADAPTER must look like "
+            f"'{ML_ADAPTER_PACKAGE}.<module>:<factory>'"
+        )
+
+    return value
+
+
+ML_MODEL_ADAPTER = _read_ml_model_adapter()

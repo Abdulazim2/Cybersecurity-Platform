@@ -20,7 +20,8 @@ from app.services.ml_inference_service import (
     run_inference,
     validate_inference_results,
     MLInferenceOutputError,
-    MLModelNotConfiguredError
+    MLModelNotConfiguredError,
+    MLModelUnavailableError
 )
 from app.services.prediction_service import save_prediction_and_notification
 
@@ -105,6 +106,12 @@ def predict_dataset_record(
     # Run inference only through the trusted backend service.
     try:
         raw_results = run_inference([record])
+
+    except MLModelUnavailableError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ML model is unavailable"
+        )
 
     except MLModelNotConfiguredError:
         raise HTTPException(

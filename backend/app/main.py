@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
@@ -18,9 +19,26 @@ from app.api.roles import router as roles_router
 from app.api.sensors import router as sensors_router
 from app.api.notifications import router as notifications_router
 from app.api.ml import router as ml_router
+from app.services.ml_inference_service import (
+    MLModelUnavailableError,
+    get_model_adapter,
+)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Load the ML model once at startup instead of on the first request.
+    # A broken model never stops the API: /ml/status reports "error".
+    try:
+        get_model_adapter()
+    except MLModelUnavailableError:
+        pass
+
+    yield
 
 
 app = FastAPI(
+    lifespan=lifespan,
     title="AI Cybersecurity Monitoring Platform",
     description="Backend API for Industrial Cybersecurity Monitoring",
     version="1.0.0",
