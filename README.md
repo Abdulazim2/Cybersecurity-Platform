@@ -163,6 +163,7 @@ weak setting.
 | `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | Failed logins before a temporary lock |
 | `LOGIN_LOCKOUT_SECONDS` | `900` | Lock and counting window, in seconds |
 | `ML_MODEL_ADAPTER` | empty | Trained model adapter, e.g. `app.ml.adapters.indushield_adapter:create_adapter` |
+| `PSEUDONYMIZATION_KEY` | empty (off) | Key for pseudonymizing IP addresses and usernames on upload; at least 32 characters, different from `SECRET_KEY`, never changed once data exists |
 
 ## Security Controls
 
@@ -182,6 +183,15 @@ weak setting.
   HTTPS, and a CORS allow-list.
 - **ML safety:** model output is validated against a strict contract before
   anything is stored, and model errors never leak internal details.
+- **Data protection (Law No. 151/2020):** with `PSEUDONYMIZATION_KEY` set,
+  IP addresses and usernames in uploaded datasets (and IP addresses inside
+  system log messages) are replaced by HMAC-SHA256 tokens before storage.
+  Tokens are stable per company, so events still correlate, differ between
+  companies, and cannot be reversed; admins can compute the token of a
+  known value to search for it.
+- **Alert accountability:** every alert decision is stored with its author,
+  time and reason; dismissing or reopening requires a note.
+- **CSV exports** neutralize spreadsheet formula injection.
 
 ## Running the Backend Tests
 

@@ -404,6 +404,7 @@ function App() {
             datasetsLoading={datasetsLoading}
             datasetsError={datasetsError}
             setDatasetsError={setDatasetsError}
+            canLookupPseudonyms={currentUser?.role_name === 'Admin'}
           />
         )
 

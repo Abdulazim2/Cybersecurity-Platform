@@ -90,6 +90,35 @@ def _read_secret_key() -> str:
     return secret_key
 
 
+def _read_pseudonymization_key() -> bytes | None:
+    """Key for pseudonymizing identifiers in uploaded data (optional).
+
+    Unset: identifiers are stored as uploaded. The key must differ from
+    SECRET_KEY, so rotating the login key never changes pseudonyms.
+    """
+
+    key = os.getenv("PSEUDONYMIZATION_KEY", "").strip()
+
+    if not key:
+        return None
+
+    if key.startswith("replace_with_"):
+        raise RuntimeError(
+            "PSEUDONYMIZATION_KEY still holds the .env.example placeholder"
+        )
+
+    if len(key) < MIN_SECRET_KEY_LENGTH:
+        raise RuntimeError(
+            "PSEUDONYMIZATION_KEY must be at least "
+            f"{MIN_SECRET_KEY_LENGTH} characters long"
+        )
+
+    if key == os.getenv("SECRET_KEY"):
+        raise RuntimeError("PSEUDONYMIZATION_KEY must differ from SECRET_KEY")
+
+    return key.encode("utf-8")
+
+
 def _read_database_url() -> str:
     database_url = os.getenv("DATABASE_URL")
 
@@ -126,6 +155,8 @@ LOGIN_LOCKOUT_SECONDS = _read_int(
 
 # Optional "module:factory" path of the trained model adapter. The module
 # must live in ML_ADAPTER_PACKAGE. Empty means no model is configured.
+PSEUDONYMIZATION_KEY = _read_pseudonymization_key()
+
 ML_ADAPTER_PACKAGE = "app.ml.adapters"
 
 

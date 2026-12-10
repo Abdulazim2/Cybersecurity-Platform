@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
+import { ShieldCheck } from 'lucide-react'
 
 import api from '../services/api'
+import PrivacyPanel from '../components/PrivacyPanel'
 import type { FactoryItem, UploadedDataset } from '../types'
 
 type DatasetsPageProps = {
@@ -11,6 +13,7 @@ type DatasetsPageProps = {
   datasetsLoading: boolean
   datasetsError: string
   setDatasetsError: Dispatch<SetStateAction<string>>
+  canLookupPseudonyms: boolean
 }
 
 export default function DatasetsPage({
@@ -20,6 +23,7 @@ export default function DatasetsPage({
   datasetsLoading,
   datasetsError,
   setDatasetsError,
+  canLookupPseudonyms,
 }: DatasetsPageProps) {
   const [datasetSearch, setDatasetSearch] = useState('')
   const [selectedDataset, setSelectedDataset] = useState<UploadedDataset | null>(null)
@@ -40,6 +44,8 @@ export default function DatasetsPage({
           Upload, manage, and inspect industrial security datasets.
         </p>
       </div>
+
+      <PrivacyPanel canLookup={canLookupPseudonyms} />
 
       <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
         <h2 className="mb-1 text-base font-semibold text-[#263746]">
@@ -251,6 +257,14 @@ export default function DatasetsPage({
                     >
                       <td className="py-4 pr-4 font-medium text-[#52616D]">
                         {dataset.filename}
+                        {dataset.pseudonymized && (
+                          <span
+                            className="ml-2 inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-emerald-700"
+                            title="IP addresses and usernames were replaced by tokens on upload"
+                          >
+                            <ShieldCheck size={11} /> Pseudonymized
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-4 pr-4 text-[#778590]">
@@ -338,6 +352,7 @@ export default function DatasetsPage({
 
           <p className="mb-4 text-xs text-[#778590]">
             Records: {selectedDataset.records_count.toLocaleString()}
+            {selectedDataset.pseudonymized && ' · Identifiers pseudonymized'}
           </p>
 
           {selectedDataset.columns && selectedDataset.records && (
