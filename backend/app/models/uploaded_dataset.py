@@ -1,5 +1,5 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, JSON
-from sqlalchemy.sql import func
+from sqlalchemy import Boolean, Column, Integer, String, ForeignKey, DateTime, JSON
+from sqlalchemy.sql import false, func
 
 from app.database.connection import Base
 
@@ -38,6 +38,11 @@ class UploadedDataset(Base):
     columns = Column(JSON, nullable=False)
 
     records = Column(JSON, nullable=False)
+
+    # True when identifiers were replaced by keyed tokens at upload.
+    pseudonymized = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     created_at = Column(
         DateTime(timezone=True),

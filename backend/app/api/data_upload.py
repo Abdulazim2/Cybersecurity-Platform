@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, sta
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.services.pseudonymization import get_pseudonymizer
 from app.core.dependencies import get_db, require_role, is_super_admin
 from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
@@ -94,7 +95,14 @@ async def upload_dataset(
             dataset_type=dataset_type
         )
 
-        # 4. Always use the factory's company.
+        # 4. Replace identifiers by keyed tokens when a key is configured.
+        pseudonymizer = get_pseudonymizer(factory.company_id)
+        records = result["records"]
+
+        if pseudonymizer is not None:
+            records = pseudonymizer.records(records, result["dataset_type"])
+
+        # 5. Always use the factory's company.
         # This is important for Super Admin uploading to another company.
         uploaded_dataset = UploadedDataset(
             company_id=factory.company_id,
@@ -104,10 +112,11 @@ async def upload_dataset(
             filename=result["filename"],
             records_count=result["records_count"],
             columns=result["columns"],
-            records=result["records"]
+            records=records,
+            pseudonymized=pseudonymizer is not None
         )
 
-        # 5. Save the dataset.
+        # 6. Save the dataset.
         db.add(uploaded_dataset)
         db.commit()
         db.refresh(uploaded_dataset)
@@ -122,6 +131,7 @@ async def upload_dataset(
             "dataset_type": uploaded_dataset.dataset_type,
             "filename": uploaded_dataset.filename,
             "records_count": uploaded_dataset.records_count,
+            "pseudonymized": uploaded_dataset.pseudonymized,
             "columns": uploaded_dataset.columns,
             "records": uploaded_dataset.records,
             "created_at": uploaded_dataset.created_at
@@ -182,6 +192,7 @@ def get_uploaded_datasets(
             "dataset_type": dataset.dataset_type,
             "filename": dataset.filename,
             "records_count": dataset.records_count,
+            "pseudonymized": dataset.pseudonymized,
             "created_at": dataset.created_at
         }
         for dataset in datasets
@@ -217,6 +228,7 @@ def get_uploaded_dataset(
         "dataset_type": dataset.dataset_type,
         "filename": dataset.filename,
         "records_count": dataset.records_count,
+        "pseudonymized": dataset.pseudonymized,
         "columns": dataset.columns,
         "records": dataset.records,
         "created_at": dataset.created_at

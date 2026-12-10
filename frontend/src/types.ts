@@ -149,6 +149,7 @@ export type UploadedDataset = {
   dataset_type: string
   filename: string
   records_count: number
+  pseudonymized: boolean
   created_at: string
   columns?: string[]
   records?: Record<string, unknown>[]

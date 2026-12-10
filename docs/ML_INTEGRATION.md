@@ -158,6 +158,23 @@ types: `system_logs`, `traffic_logs`, `iot_logs`,
 `authorization_logs`. Preprocessing (encoding, scaling, feature order)
 belongs inside the adapter and must match training exactly.
 
+**Pseudonymized identifiers.** When the platform runs with
+`PSEUDONYMIZATION_KEY` set (Law No. 151/2020), identifier fields arrive as
+tokens, not real values:
+
+| Dataset type | Fields | Example |
+|---|---|---|
+| `traffic_logs` | `source_ip`, `destination_ip` | `ip-5a66de2125ac` |
+| `iot_logs` | `source_ip` | `ip-5a66de2125ac` |
+| `authorization_logs` | `username`, `source_ip` | `user-8f3aebfdca22` |
+| `system_logs` | IP addresses inside `message` | `... from ip-5a66de2125ac` |
+
+The same value always gives the same token within a company, so counts and
+"seen before" features still work. Do not parse IP structure (subnets,
+octets) as features; train on equally pseudonymized data or drop those
+features. Every dataset says whether it was pseudonymized
+(`pseudonymized: true`).
+
 ## 6. Security rules
 
 - Prefer safe formats (ONNX, safetensors, XGBoost/LightGBM JSON).
