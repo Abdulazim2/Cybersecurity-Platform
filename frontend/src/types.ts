@@ -112,6 +112,40 @@ export type RiskOverview = {
   factories: FactoryRisk[]
 }
 
+export type DailyDetections = {
+  date: string
+  attacks: number
+  suspicious: number
+}
+
+export type FactoryComparison = {
+  factory_id: number
+  factory_name: string
+  company_id: number
+  risk_score: number
+  risk_level: RiskLevel
+  predictions: number
+  detection_rate: number | null
+  attacks: number
+  suspicious: number
+  previous_attacks: number
+  previous_suspicious: number
+  open_alerts: number
+  closed_alerts: number
+  false_positives: number
+  false_positive_rate: number | null
+  mean_hours_to_close: number | null
+  trend: DailyDetections[]
+}
+
+export type FactoryComparisonResponse = {
+  generated_at: string
+  days: number
+  period_start: string
+  previous_period_start: string
+  factories: FactoryComparison[]
+}
+
 export type FactoryItem = {
   id: number
   name: string

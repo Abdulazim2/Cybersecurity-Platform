@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react'
 
 import api from '../services/api'
 import type { CompanyItem, CurrentUser, FactoryItem } from '../types'
+import FactoryComparisonPanel from '../components/FactoryComparisonPanel'
 
 type FactoriesPageProps = {
   factories: FactoryItem[]
@@ -197,6 +198,8 @@ export default function FactoriesPage({
           </p>
         </div>
       </div>
+
+      <FactoryComparisonPanel />
 
       {factoryMessage && (
         <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-700">
