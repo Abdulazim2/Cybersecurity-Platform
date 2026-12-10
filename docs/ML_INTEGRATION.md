@@ -158,6 +158,11 @@ types: `system_logs`, `traffic_logs`, `iot_logs`,
 `authorization_logs`. Preprocessing (encoding, scaling, feature order)
 belongs inside the adapter and must match training exactly.
 
+**Live data.** Factory connections send records as they happen. Each
+batch (up to 500 records) is passed to `predict` right after it is stored,
+in a background task. Keep `predict` fast and safe to call often; a
+failure is logged and the data is kept.
+
 **Pseudonymized identifiers.** When the platform runs with
 `PSEUDONYMIZATION_KEY` set (Law No. 151/2020), identifier fields arrive as
 tokens, not real values:

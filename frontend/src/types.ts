@@ -184,6 +184,7 @@ export type UploadedDataset = {
   filename: string
   records_count: number
   pseudonymized: boolean
+  source?: 'upload' | 'live'
   created_at: string
   columns?: string[]
   records?: Record<string, unknown>[]
@@ -267,4 +268,35 @@ export type AlertFeedback = {
   verdict: 'true_positive' | 'false_positive'
   note: string | null
   decided_at: string | null
+}
+
+export type ConnectionStatus = 'Online' | 'Offline' | 'Inactive'
+
+export type FactoryConnection = {
+  id: number
+  name: string
+  factory_id: number
+  is_active: boolean
+  last_seen: string | null
+  created_at: string | null
+  status: ConnectionStatus
+  data_type: string
+  token_hint: string | null
+  records_received: number
+}
+
+// Returned only when a connection is created or its token is replaced.
+export type ConnectionToken = {
+  id: number
+  name: string
+  factory_id: number
+  data_type: string
+  token_hint: string | null
+  sensor_token: string
+}
+
+export type ConnectionDataType = {
+  data_type: string
+  required: string[]
+  optional: string[]
 }

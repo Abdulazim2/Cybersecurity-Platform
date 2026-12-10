@@ -12,6 +12,7 @@ from app.core.dependencies import (
 from app.core.security import (
     generate_sensor_token,
     hash_sensor_token,
+    sensor_token_hint,
     verify_sensor_token
 )
 
@@ -75,7 +76,9 @@ def register_sensor(
     new_sensor = FactorySensor(
         factory_id=factory.id,
         name=sensor_data.name,
+        data_type=sensor_data.data_type,
         token_hash=hash_sensor_token(sensor_token),
+        token_hint=sensor_token_hint(sensor_token),
         is_active=True
     )
 
@@ -97,6 +100,8 @@ def register_sensor(
         factory_id=new_sensor.factory_id,
         is_active=new_sensor.is_active,
         created_at=new_sensor.created_at,
+        data_type=new_sensor.data_type,
+        token_hint=new_sensor.token_hint,
         sensor_token=sensor_token
     )
 
@@ -599,7 +604,10 @@ def list_sensors(
                 is_active=sensor.is_active,
                 last_seen=sensor.last_seen,
                 created_at=sensor.created_at,
-                status=sensor_status
+                status=sensor_status,
+                data_type=sensor.data_type,
+                token_hint=sensor.token_hint,
+                records_received=sensor.records_received
             )
         )
 
@@ -674,7 +682,10 @@ def get_sensor_details(
         is_active=sensor.is_active,
         last_seen=sensor.last_seen,
         created_at=sensor.created_at,
-        status=sensor_status
+        status=sensor_status,
+        data_type=sensor.data_type,
+        token_hint=sensor.token_hint,
+        records_received=sensor.records_received
     )
 # ==========================================
 # Activate / Deactivate Sensor
@@ -758,5 +769,8 @@ def update_sensor_status(
         is_active=sensor.is_active,
         last_seen=sensor.last_seen,
         created_at=sensor.created_at,
-        status=sensor_status
+        status=sensor_status,
+        data_type=sensor.data_type,
+        token_hint=sensor.token_hint,
+        records_received=sensor.records_received
     )

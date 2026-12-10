@@ -1,5 +1,6 @@
 
 from sqlalchemy import (
+    BigInteger,
     Column,
     Integer,
     String,
@@ -31,6 +32,28 @@ class FactorySensor(Base):
     name = Column(
         String(150),
         nullable=False
+    )
+
+    # The kind of data this connection sends (one of the dataset types).
+    data_type = Column(
+        String(50),
+        nullable=False,
+        default="traffic_logs",
+        server_default="traffic_logs"
+    )
+
+    # Last characters of the token, so admins can tell tokens apart.
+    token_hint = Column(
+        String(8),
+        nullable=True
+    )
+
+    # Records accepted from live batches, in total.
+    records_received = Column(
+        BigInteger,
+        nullable=False,
+        default=0,
+        server_default="0"
     )
 
     token_hash = Column(

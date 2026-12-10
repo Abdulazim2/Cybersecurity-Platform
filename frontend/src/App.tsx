@@ -25,6 +25,7 @@ import type {
 
 // Pages load on first visit, keeping the initial bundle small.
 const AlertsPage = lazy(() => import('./pages/AlertsPage'))
+const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage'))
 const DatasetsPage = lazy(() => import('./pages/DatasetsPage'))
 const FactoriesPage = lazy(() => import('./pages/FactoriesPage'))
 const NetworkMonitoringPage = lazy(() => import('./pages/NetworkMonitoringPage'))
@@ -424,6 +425,17 @@ function App() {
             companies={companies}
             companiesError={companiesError}
             currentUser={currentUser}
+          />
+        )
+
+      case 'Connections':
+        return (
+          <ConnectionsPage
+            factories={factories}
+            canManage={
+              currentUser?.role_name === 'Admin' ||
+              currentUser?.role_name === 'Super Admin'
+            }
           />
         )
 

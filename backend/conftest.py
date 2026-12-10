@@ -73,9 +73,12 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _reset_login_rate_limiter():
-    """Keep login brute-force counters from leaking between tests."""
+    """Keep rate-limit counters from leaking between tests."""
     from app.api.auth import login_limiter
+    from app.services.live_ingestion_service import batch_limiter
 
     login_limiter.reset()
+    batch_limiter.reset()
     yield
     login_limiter.reset()
+    batch_limiter.reset()

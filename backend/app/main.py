@@ -22,6 +22,7 @@ from app.api.ml import router as ml_router
 from app.api.risk import router as risk_router
 from app.api.alerts import router as alerts_router
 from app.api.privacy import router as privacy_router
+from app.api.live_ingestion import router as live_ingestion_router
 from app.services.ml_inference_service import (
     MLModelUnavailableError,
     get_model_adapter,
@@ -100,6 +101,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(companies_router)
 app.include_router(factories_router)
+app.include_router(live_ingestion_router)
 app.include_router(sensors_router)
 app.include_router(network_events_router)
 app.include_router(data_upload_router)

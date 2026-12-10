@@ -4,6 +4,11 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
+DatasetType = Literal[
+    "traffic_logs", "iot_logs", "system_logs", "authorization_logs"
+]
+
+
 class SensorCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -16,6 +21,9 @@ class SensorCreate(BaseModel):
         gt=0
     )
 
+    # What the connection sends; network traffic by default.
+    data_type: DatasetType = "traffic_logs"
+
 
 class SensorRegistrationResponse(BaseModel):
     id: int
@@ -23,6 +31,8 @@ class SensorRegistrationResponse(BaseModel):
     factory_id: int
     is_active: bool
     created_at: datetime | None = None
+    data_type: str = "traffic_logs"
+    token_hint: str | None = None
 
     # Original token is returned only during registration.
     sensor_token: str
@@ -86,6 +96,9 @@ class SensorListResponse(BaseModel):
     last_seen: datetime | None = None
     created_at: datetime | None = None
     status: Literal["Online", "Offline", "Inactive"]
+    data_type: str = "traffic_logs"
+    token_hint: str | None = None
+    records_received: int = 0
 
 class SensorStatusUpdate(BaseModel):
     is_active: bool
