@@ -183,3 +183,53 @@ export type MlPipelineStatus = {
 export type TimeRange = '24h' | '7d' | '30d' | 'all'
 
 export type NavigateFn = (page: string) => void
+
+export type AlertStatus = 'open' | 'acknowledged' | 'resolved' | 'false_positive'
+
+export type AlertSummary = {
+  id: number
+  company_id: number
+  factory_id: number
+  factory_name: string
+  prediction_id: number
+  severity: 'critical' | 'warning'
+  status: AlertStatus
+  status_note: string | null
+  prediction_label: string | null
+  model_name: string
+  risk_score: number
+  risk_level: RiskLevel
+  created_at: string
+  updated_at: string | null
+}
+
+export type AlertEvent = {
+  id: number
+  from_status: AlertStatus | null
+  to_status: AlertStatus
+  note: string | null
+  user_id: number | null
+  username: string | null
+  created_at: string
+}
+
+export type AlertDetail = AlertSummary & {
+  prediction: Prediction
+  events: AlertEvent[]
+}
+
+export type AlertCounts = Record<AlertStatus, number>
+
+export type AlertFeedback = {
+  alert_id: number
+  prediction_id: number
+  uploaded_dataset_id: number
+  record_index: number | null
+  model_name: string
+  model_version: string | null
+  prediction_label: string | null
+  confidence_score: number | null
+  verdict: 'true_positive' | 'false_positive'
+  note: string | null
+  decided_at: string | null
+}

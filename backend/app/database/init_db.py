@@ -9,6 +9,7 @@ from app.models.network_event import NetworkEvent
 from app.models.uploaded_dataset import UploadedDataset
 from app.models.prediction import Prediction
 from app.models.notification import Notification, NotificationRead
+from app.models.alert import AlertEvent, SecurityAlert
 
 
 def create_tables():

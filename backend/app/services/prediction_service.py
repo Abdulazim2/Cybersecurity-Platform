@@ -7,6 +7,7 @@ from app.models.prediction import Prediction
 from app.models.uploaded_dataset import UploadedDataset
 from app.schemas.prediction import PredictionCreate
 
+from app.services.alert_service import create_alert_for_prediction
 from app.services.notification_service import create_company_notification
 from app.services.prediction_evaluator import evaluate_prediction_severity
 
@@ -58,6 +59,8 @@ def save_prediction_and_notification(
         severity = evaluate_prediction_severity(new_prediction)
 
         if severity is not None:
+            create_alert_for_prediction(db, new_prediction, severity)
+
             label = new_prediction.prediction_label
 
             title = (

@@ -11,6 +11,7 @@ from app.database.connection import Base
 from app.core.dependencies import get_db
 from app.core.security import hash_password, create_access_token
 
+from app.models.alert import AlertEvent, SecurityAlert
 from app.models.company import Company
 from app.models.role import Role
 from app.models.user import User
@@ -44,6 +45,8 @@ def test_environment():
         bind=TEST_ENGINE,
 
          tables=[
+            AlertEvent.__table__,
+            SecurityAlert.__table__,
             NotificationRead.__table__,
             Notification.__table__,
             Prediction.__table__,
@@ -172,6 +175,8 @@ def test_environment():
     Base.metadata.drop_all(
         bind=TEST_ENGINE,
           tables=[
+            AlertEvent.__table__,
+            SecurityAlert.__table__,
             NotificationRead.__table__,
             Notification.__table__,
             Prediction.__table__,
