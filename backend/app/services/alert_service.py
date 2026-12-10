@@ -22,6 +22,9 @@ from app.models.user import User
 
 STATUSES = ("open", "acknowledged", "resolved", "false_positive")
 
+# An analyst has made a final decision on these alerts.
+CLOSED_STATUSES = frozenset({"resolved", "false_positive"})
+
 TRANSITIONS = {
     "open": {"acknowledged", "resolved", "false_positive"},
     "acknowledged": {"open", "resolved", "false_positive"},

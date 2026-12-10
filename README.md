@@ -37,6 +37,13 @@ It is designed to support multiple companies and factories through centralized m
 - CSV and JSON data ingestion.
 - Network event monitoring.
 - Security notifications and alerts.
+- Alert triage (open, acknowledged, resolved, false positive) with an audit
+  trail and exportable analyst feedback for model retraining.
+- Risk score per event, factory and company, combining all detection models.
+- Readable model explanations (SHAP contributions) for every prediction.
+- Factory comparison: detections against the previous period, daily trend,
+  detection rate, false-positive rate and mean time to close alerts.
+- Pseudonymization of IP addresses and usernames on upload (Law No. 151/2020).
 - Dashboard statistics and security analytics.
 - Factory sensor ingestion with per-sensor tokens.
 - Pluggable ML model adapter, ready for the trained model.
