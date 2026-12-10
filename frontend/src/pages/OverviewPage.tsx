@@ -33,6 +33,7 @@ import type {
   TimeRange,
 } from '../types'
 import { exportDashboardReport } from '../utils/exportReport'
+import RiskOverviewPanel from '../components/RiskOverviewPanel'
 
 type OverviewPageProps = {
   dashboardStats: DashboardStatistics | null
@@ -226,6 +227,8 @@ export default function OverviewPage({
       )
     })}
     </div>
+
+    <RiskOverviewPanel />
 
     <div className="mb-6 grid grid-cols-1 gap-5 xl:grid-cols-3">
 

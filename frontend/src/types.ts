@@ -63,6 +63,39 @@ export type Prediction = {
   shap_explanation: Record<string, unknown> | null
   prediction_output: Record<string, unknown> | unknown[] | null
   created_at: string
+  // Computed by the backend from the label and confidence.
+  threat_class: 'attack' | 'suspicious' | 'normal' | null
+  risk_score: number
+  risk_level: RiskLevel
+}
+
+export type RiskLevel = 'low' | 'medium' | 'high' | 'critical'
+
+export type FactoryRisk = {
+  factory_id: number
+  factory_name: string
+  company_id: number
+  score: number
+  level: RiskLevel
+  attacks: number
+  suspicious: number
+  last_detection_at: string | null
+  by_data_type: Record<string, number>
+}
+
+export type RiskOverview = {
+  generated_at: string
+  window_hours: number
+  half_life_hours: number
+  company: {
+    score: number
+    level: RiskLevel
+    factories: number
+    factories_at_risk: number
+    attacks: number
+    suspicious: number
+  }
+  factories: FactoryRisk[]
 }
 
 export type FactoryItem = {
