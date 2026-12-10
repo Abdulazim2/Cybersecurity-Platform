@@ -66,3 +66,5 @@ html.dark [class*="text-orange-700"] { color: #fdba74; }
 html.dark [class*="text-amber-700"] { color: #fcd34d; }
 html.dark [class*="text-emerald-700"] { color: #6ee7b7; }
 html.dark [class*="bg-[#EDF0F2]"] { background-color: #2a3742; }
+html.dark [class*="text-blue-700"] { color: #93c5fd; }
+html.dark [class*="bg-[#F6F8F9]"] { background-color: #22303b; }

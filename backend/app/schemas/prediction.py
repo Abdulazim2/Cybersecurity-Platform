@@ -3,6 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
+from app.services.explanation_service import normalize_explanation
 from app.services.risk_service import classify_label, event_risk, risk_level
 
 
@@ -32,6 +33,20 @@ class PredictionCreate(BaseModel):
             raise ValueError("Model name cannot be empty")
 
         return value
+
+
+class ExplanationContribution(BaseModel):
+    feature: str
+    contribution: float
+    value: str | float | None
+
+
+class Explanation(BaseModel):
+    method: str
+    base_value: float | None
+    contributions: list[ExplanationContribution]
+    omitted: int
+    summary: str
 
 
 class PredictionResponse(BaseModel):
@@ -70,3 +85,13 @@ class PredictionResponse(BaseModel):
     @property
     def risk_level(self) -> str:
         return risk_level(self.risk_score)
+
+    @computed_field
+    @property
+    def explanation(self) -> Explanation | None:
+        # Normalized for display; shap_explanation keeps the raw form.
+        normalized = normalize_explanation(
+            self.shap_explanation, self.prediction_label
+        )
+
+        return Explanation(**normalized) if normalized else None

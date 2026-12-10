@@ -67,6 +67,20 @@ export type Prediction = {
   threat_class: 'attack' | 'suspicious' | 'normal' | null
   risk_score: number
   risk_level: RiskLevel
+  // Normalized from shap_explanation by the backend; null if unrecognized.
+  explanation: PredictionExplanation | null
+}
+
+export type PredictionExplanation = {
+  method: string
+  base_value: number | null
+  contributions: {
+    feature: string
+    contribution: number
+    value: string | number | null
+  }[]
+  omitted: number
+  summary: string
 }
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical'

@@ -5,6 +5,7 @@ import { BrainCircuit } from 'lucide-react'
 import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
 import type { Prediction } from '../types'
+import ExplanationChart from '../components/ExplanationChart'
 import RiskBadge from '../components/RiskBadge'
 import { threatClassStyles } from '../utils/risk'
 
@@ -295,13 +296,32 @@ export default function PredictionsPage({
 
             <div>
               <h3 className="mb-2 text-sm font-semibold text-[#263746]">
-                SHAP Explanation
+                Why the model decided this
               </h3>
-              <pre className="overflow-x-auto rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
-                {selectedPrediction.shap_explanation
-                  ? JSON.stringify(selectedPrediction.shap_explanation, null, 2)
-                  : 'No SHAP explanation available.'}
-              </pre>
+
+              {selectedPrediction.explanation ? (
+                <ExplanationChart
+                  explanation={selectedPrediction.explanation}
+                  label={selectedPrediction.prediction_label}
+                />
+              ) : (
+                <p className="rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
+                  {selectedPrediction.shap_explanation
+                    ? 'The model sent an explanation in a format the dashboard cannot draw. The raw data is below.'
+                    : 'No explanation was provided for this prediction.'}
+                </p>
+              )}
+
+              {selectedPrediction.shap_explanation && (
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-xs font-medium text-[#416F85]">
+                    Raw explanation data
+                  </summary>
+                  <pre className="mt-2 overflow-x-auto rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
+                    {JSON.stringify(selectedPrediction.shap_explanation, null, 2)}
+                  </pre>
+                </details>
+              )}
             </div>
 
             <div>
