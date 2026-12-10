@@ -77,8 +77,30 @@ Alerts are raised only from `prediction_label` (case-insensitive):
 | anything else (e.g. `normal`) | none |
 
 If the model uses other labels (for example attack families such as
-`dos`, `mitm`), agree the mapping with the backend team and update
-`backend/app/services/prediction_evaluator.py` and its tests.
+`dos`, `mitm`), agree the mapping with the backend team and update the
+label sets in `backend/app/services/risk_service.py` and their tests.
+Alerts and risk scoring share these sets, so they cannot disagree.
+
+## 4.1 Risk scoring
+
+`GET /risk/overview?window_hours=72` returns a risk score for every
+active factory and for the company; each prediction also carries
+`threat_class`, `risk_score` and `risk_level`. The formula
+(`backend/app/services/risk_service.py`) is:
+
+| Step | Rule |
+|---|---|
+| Event | `risk = class weight x confidence` — attack 1.0, suspicious 0.5, normal 0. A missing or out-of-range confidence counts as 1.0. |
+| Time | Risk halves every 6 hours; events older than the window are ignored. |
+| Per model | For each factory and data type (traffic, IoT, system, authorization), keep the highest faded risk. |
+| Factory | `1 - (1 - r_traffic)(1 - r_iot)(1 - r_system)(1 - r_auth)`: several models agreeing raise the risk. |
+| Company | The highest factory risk. |
+
+Levels: low < 0.3 ≤ medium < 0.6 ≤ high < 0.85 ≤ critical.
+
+**For the ML team:** give `confidence_score` as a probability in
+`[0, 1]` (for example `predict_proba`, or a calibrated anomaly score),
+otherwise every alert counts at full weight.
 
 ## 5. Input records
 

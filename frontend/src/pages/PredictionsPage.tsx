@@ -5,6 +5,8 @@ import { BrainCircuit } from 'lucide-react'
 import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
 import type { Prediction } from '../types'
+import RiskBadge from '../components/RiskBadge'
+import { threatClassStyles } from '../utils/risk'
 
 type PredictionsPageProps = {
   predictions: Prediction[]
@@ -144,6 +146,7 @@ export default function PredictionsPage({
                     <th className="px-5 py-3">Model</th>
                     <th className="px-5 py-3">Prediction</th>
                     <th className="px-5 py-3">Confidence Score</th>
+                    <th className="px-5 py-3">Risk</th>
                     <th className="px-5 py-3">Dataset ID</th>
                     <th className="px-5 py-3">Details</th>
                   </tr>
@@ -169,7 +172,13 @@ export default function PredictionsPage({
                       </td>
 
                       <td className="px-5 py-4">
-                        <span className="rounded-md bg-[#EFF4F6] px-2.5 py-1 text-xs font-medium text-[#416F85]">
+                        <span
+                          className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                            prediction.threat_class
+                              ? threatClassStyles[prediction.threat_class]
+                              : 'bg-[#EFF4F6] text-[#416F85]'
+                          }`}
+                        >
                           {prediction.prediction_label || 'Not specified'}
                         </span>
                       </td>
@@ -178,6 +187,13 @@ export default function PredictionsPage({
                         {prediction.confidence_score !== null
                           ? prediction.confidence_score
                           : 'Not available'}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <RiskBadge
+                          level={prediction.risk_level}
+                          score={prediction.risk_score}
+                        />
                       </td>
 
                       <td className="px-5 py-4 text-xs text-[#53616E]">

@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.services.risk_service import classify_label, event_risk, risk_level
 
 
 class PredictionCreate(BaseModel):
@@ -53,3 +55,18 @@ class PredictionResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field
+    @property
+    def threat_class(self) -> str | None:
+        return classify_label(self.prediction_label)
+
+    @computed_field
+    @property
+    def risk_score(self) -> float:
+        return event_risk(self.prediction_label, self.confidence_score)
+
+    @computed_field
+    @property
+    def risk_level(self) -> str:
+        return risk_level(self.risk_score)
