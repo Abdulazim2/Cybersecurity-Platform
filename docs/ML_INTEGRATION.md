@@ -35,7 +35,13 @@ class IndushieldAdapter:
         return [{
             "prediction_label": "attack",          # required
             "confidence_score": 0.97,              # float or None
-            "explanation": {"top_features": {...}},# dict or None (SHAP)
+            "explanation": {                        # dict or None, see 4.2
+                "method": "shap",
+                "base_value": 0.07,
+                "contributions": [
+                    {"feature": "Trate", "value": 4200, "contribution": 0.31},
+                ],
+            },
             "raw_output": {"probabilities": {...}},# dict/list or None
         } for record in records]
 
@@ -58,7 +64,7 @@ Only modules inside `app.ml.adapters` are accepted.
 |---|---|---|
 | `prediction_label` | str | required, 1–100 chars, not blank |
 | `confidence_score` | float \| None | finite, real float (no strings/bools); range not enforced yet |
-| `explanation` | dict \| None | stored as `Prediction.shap_explanation` |
+| `explanation` | dict \| None | stored as given in `Prediction.shap_explanation`; drawn as a chart when it has one of the shapes in 4.2 |
 | `raw_output` | dict \| list \| None | stored as `Prediction.prediction_output` |
 | `model_name` | str | filled from the adapter if omitted |
 | `model_version` | str \| None | filled from the adapter if omitted, ≤50 chars |
@@ -101,6 +107,48 @@ Levels: low < 0.3 ≤ medium < 0.6 ≤ high < 0.85 ≤ critical.
 **For the ML team:** give `confidence_score` as a probability in
 `[0, 1]` (for example `predict_proba`, or a calibrated anomaly score),
 otherwise every alert counts at full weight.
+
+## 4.2 Explanations (SHAP)
+
+The dashboard draws each explanation as a bar chart: red bars push the
+model toward its predicted label, blue bars push away from it, strongest
+first (top 15). It accepts any of these shapes
+(`backend/app/services/explanation_service.py`):
+
+**Recommended**, one entry per feature for this prediction:
+
+```python
+{
+    "method": "shap",                 # or "lime", ...
+    "base_value": 0.07,               # optional: explainer.expected_value
+    "contributions": [
+        {"feature": "Trate", "value": 4200, "contribution": 0.31},
+        {"feature": "Dport", "value": 502,  "contribution": 0.22},
+        {"feature": "Proto", "value": "tcp", "contribution": -0.05},
+    ],
+    "summary": "optional plain-language reason for the analyst",
+}
+```
+
+**Arrays**, straight from the shap library for one row:
+
+```python
+{
+    "feature_names": list(X.columns),
+    "shap_values": [float(v) for v in shap_values[i]],  # this row, target class
+    "feature_values": [float(v) for v in X.iloc[i]],    # optional
+    "base_value": float(explainer.expected_value),      # optional
+}
+```
+
+**Flat mapping**: `{"Trate": 0.31, "Dport": 0.22}`.
+
+Rules: contributions must be finite numbers (not strings or booleans);
+feature names 1–100 characters; for a multi-class model give the SHAP
+values **of the predicted class**. If `summary` is missing, the backend
+writes one from the top three red features, for example
+*Main reasons for 'attack': Trate = 4200 (+0.31), Dport = 502 (+0.22).*
+Any other shape is still stored and shown as raw JSON.
 
 ## 5. Input records
 
