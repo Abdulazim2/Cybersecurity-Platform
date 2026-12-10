@@ -20,6 +20,7 @@ from app.api.sensors import router as sensors_router
 from app.api.notifications import router as notifications_router
 from app.api.ml import router as ml_router
 from app.api.risk import router as risk_router
+from app.api.alerts import router as alerts_router
 from app.services.ml_inference_service import (
     MLModelUnavailableError,
     get_model_adapter,
@@ -107,6 +108,7 @@ app.include_router(roles_router)
 app.include_router(notifications_router)
 app.include_router(ml_router)
 app.include_router(risk_router)
+app.include_router(alerts_router)
 
 
 @app.get("/")

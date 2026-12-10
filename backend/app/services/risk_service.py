@@ -16,6 +16,8 @@ can recompute any score by hand:
    raise its risk above either one alone.
 5. Company risk is the highest factory risk: the company is only as
    safe as its most exposed factory.
+
+Detections an analyst marked as a false positive carry no risk.
 """
 
 import math
@@ -24,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.models.alert import SecurityAlert
 from app.models.factory import Factory
 from app.models.prediction import Prediction
 from app.models.uploaded_dataset import UploadedDataset
@@ -156,8 +159,13 @@ def get_risk_overview(
             UploadedDataset,
             UploadedDataset.id == Prediction.uploaded_dataset_id,
         )
+        .outerjoin(
+            SecurityAlert, SecurityAlert.prediction_id == Prediction.id
+        )
         .filter(
             Prediction.created_at >= cutoff,
+            (SecurityAlert.id.is_(None))
+            | (SecurityAlert.status != "false_positive"),
             func.lower(func.trim(Prediction.prediction_label)).in_(
                 flagged_labels
             ),

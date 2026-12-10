@@ -24,6 +24,7 @@ import type {
 } from './types'
 
 // Pages load on first visit, keeping the initial bundle small.
+const AlertsPage = lazy(() => import('./pages/AlertsPage'))
 const DatasetsPage = lazy(() => import('./pages/DatasetsPage'))
 const FactoriesPage = lazy(() => import('./pages/FactoriesPage'))
 const NetworkMonitoringPage = lazy(() => import('./pages/NetworkMonitoringPage'))
@@ -382,6 +383,9 @@ function App() {
 
       case 'My Profile':
         return <ProfilePage currentUser={currentUser} onNavigate={setActivePage} />
+
+      case 'Alerts':
+        return <AlertsPage />
 
       case 'Network Monitoring':
         return (

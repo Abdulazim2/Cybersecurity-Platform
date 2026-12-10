@@ -4,6 +4,7 @@ import {
   Database,
   Factory,
   LayoutDashboard,
+  ShieldAlert,
   Users,
 } from 'lucide-react'
 
@@ -11,6 +12,7 @@ import type { TimeRange } from './types'
 
 export const navigation = [
   { label: 'Overview', icon: LayoutDashboard },
+  { label: 'Alerts', icon: ShieldAlert },
   { label: 'Network Monitoring', icon: Activity },
   { label: 'Datasets', icon: Database },
   { label: 'AI Predictions', icon: BrainCircuit },
