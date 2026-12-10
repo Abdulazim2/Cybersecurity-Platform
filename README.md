@@ -44,6 +44,8 @@ It is designed to support multiple companies and factories through centralized m
 - Factory comparison: detections against the previous period, daily trend,
   detection rate, false-positive rate and mean time to close alerts.
 - Pseudonymization of IP addresses and usernames on upload (Law No. 151/2020).
+- Live factory connections: a collector inside each factory sends its logs
+  over outbound HTTPS every few seconds; data is analysed as it arrives.
 - Dashboard statistics and security analytics.
 - Factory sensor ingestion with per-sensor tokens.
 - Pluggable ML model adapter, ready for the trained model.
@@ -171,6 +173,41 @@ weak setting.
 | `LOGIN_LOCKOUT_SECONDS` | `900` | Lock and counting window, in seconds |
 | `ML_MODEL_ADAPTER` | empty | Trained model adapter, e.g. `app.ml.adapters.indushield_adapter:create_adapter` |
 | `PSEUDONYMIZATION_KEY` | empty (off) | Key for pseudonymizing IP addresses and usernames on upload; at least 32 characters, different from `SECRET_KEY`, never changed once data exists |
+
+## Connecting Factories (Live Data)
+
+Instead of uploading files, each factory can send its logs live:
+
+```
+Factory network                       INDUSHIELD
+logs -> collector  --- HTTPS, outbound only --->  check -> pseudonymize -> store -> analyse -> alerts
+```
+
+1. **Connections -> Connect a factory**: choose the factory and the kind of
+   data (traffic, IoT, system or authorization logs). The token is shown
+   once; the platform keeps only its hash.
+2. Download `indushield_collector.py` (one file, Python 3.10+, standard
+   library only) to a machine next to the logs.
+3. Start it with the commands shown on the page, for example:
+
+   ```powershell
+   $env:INDUSHIELD_TOKEN = "isk_..."
+   python indushield_collector.py --url https://platform.example.com --file C:\logs	raffic.csv
+   ```
+
+The collector follows the log file (CSV with a header, or JSON lines),
+sends new records in batches, keeps unsent records in a spool file while
+the platform is unreachable, sets aside invalid lines in a
+`.rejected.jsonl` file, and survives log rotation. The token comes from an
+environment variable (never the command line), and it is never sent over
+plain HTTP except to the local machine.
+
+On the platform: at most 500 records and 1 MB per batch, 60 batches a
+minute per connection, the same validation as file uploads, and the
+factory, company and data type always come from the token. Batches are
+grouped into one dataset per connection per hour. When an ML model is
+configured, new records are analysed in the background. Each connection
+can get a new token or be disabled on its own.
 
 ## Security Controls
 

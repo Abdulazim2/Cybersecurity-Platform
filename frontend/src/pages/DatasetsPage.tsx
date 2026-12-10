@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { Cable, ShieldCheck } from 'lucide-react'
 
 import api from '../services/api'
 import PrivacyPanel from '../components/PrivacyPanel'
@@ -257,6 +257,14 @@ export default function DatasetsPage({
                     >
                       <td className="py-4 pr-4 font-medium text-[#52616D]">
                         {dataset.filename}
+                        {dataset.source === 'live' && (
+                          <span
+                            className="ml-2 inline-flex items-center gap-1 rounded bg-sky-500/10 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-sky-700"
+                            title="Sent live by a factory connection (one dataset per connection per hour)"
+                          >
+                            <Cable size={11} /> Live
+                          </span>
+                        )}
                         {dataset.pseudonymized && (
                           <span
                             className="ml-2 inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-emerald-700"

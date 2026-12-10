@@ -1,6 +1,7 @@
 import {
   Activity,
   BrainCircuit,
+  Cable,
   Database,
   Factory,
   LayoutDashboard,
@@ -17,6 +18,7 @@ export const navigation = [
   { label: 'Datasets', icon: Database },
   { label: 'AI Predictions', icon: BrainCircuit },
   { label: 'Factories', icon: Factory },
+  { label: 'Connections', icon: Cable },
   { label: 'Users & Roles', icon: Users },
 ]
 

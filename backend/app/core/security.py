@@ -88,8 +88,17 @@ import hmac
 
 
 # Generate a secure random token for a factory sensor
+# The prefix makes leaked tokens easy to spot (for example by secret
+# scanners); 32 random bytes keep them unguessable.
+SENSOR_TOKEN_PREFIX = "isk_"
+
+
 def generate_sensor_token() -> str:
-    return secrets.token_urlsafe(32)
+    return SENSOR_TOKEN_PREFIX + secrets.token_urlsafe(32)
+
+
+def sensor_token_hint(token: str) -> str:
+    return token[-4:]
 
 
 # Hash a sensor token using SHA-256

@@ -193,6 +193,7 @@ def get_uploaded_datasets(
             "filename": dataset.filename,
             "records_count": dataset.records_count,
             "pseudonymized": dataset.pseudonymized,
+            "source": dataset.source,
             "created_at": dataset.created_at
         }
         for dataset in datasets
@@ -229,6 +230,7 @@ def get_uploaded_dataset(
         "filename": dataset.filename,
         "records_count": dataset.records_count,
         "pseudonymized": dataset.pseudonymized,
+        "source": dataset.source,
         "columns": dataset.columns,
         "records": dataset.records,
         "created_at": dataset.created_at
