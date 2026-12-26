@@ -10,9 +10,10 @@ from sqlalchemy import (
 from sqlalchemy.sql import func
 
 from app.database.connection import Base
+from app.models.factory import FactoryNameMixin
 
 
-class Prediction(Base):
+class Prediction(FactoryNameMixin, Base):
     __tablename__ = "predictions"
 
     id = Column(

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.dependencies import (
     get_db,
@@ -59,7 +59,7 @@ def get_predictions(
         require_role("Admin", "Security Analyst")
     )
 ):
-    query = db.query(Prediction)
+    query = db.query(Prediction).options(joinedload(Prediction.factory))
 
     query = query.order_by(
         Prediction.created_at.desc(),

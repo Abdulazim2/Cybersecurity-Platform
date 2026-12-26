@@ -68,7 +68,7 @@ def test_merge_moves_everything_and_deletes_no_data(connection):
 @pytest.mark.parametrize("keep, active, message", [
     (9, [1], "Company 9 does not exist"),
     (1, [1, 99], "Unknown factories"),
-    (1, [1, 3, 4, 7], "between 1 and 3"),
+    (1, [], "at least one"),
 ])
 def test_wrong_choices_are_refused(connection, keep, active, message):
     with pytest.raises(MergeError, match=message):

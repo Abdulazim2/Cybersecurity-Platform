@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 
+import FactoryChip from '../components/FactoryChip'
 import type { NetworkEvent } from '../types'
 
 type NetworkMonitoringPageProps = {
@@ -23,7 +24,8 @@ export default function NetworkMonitoringPage({
       !searchTerm ||
       event.source_ip.toLowerCase().includes(searchTerm) ||
       event.destination_ip.toLowerCase().includes(searchTerm) ||
-      event.protocol.toLowerCase().includes(searchTerm)
+      event.protocol.toLowerCase().includes(searchTerm) ||
+      event.factory_name.toLowerCase().includes(searchTerm)
 
     const matchesProtocol =
       protocolFilter === 'All' ||
@@ -112,7 +114,7 @@ export default function NetworkMonitoringPage({
               type="text"
               value={networkSearch}
               onChange={(e) => setNetworkSearch(e.target.value)}
-              placeholder="Search source or destination IP..."
+              placeholder="Search IP address or factory..."
               className="w-full bg-transparent text-sm text-[#263746] outline-none placeholder:text-[#A0AAB3]"
             />
           </div>
@@ -212,9 +214,9 @@ export default function NetworkMonitoringPage({
               </div>
 
               <div>
-                <p className="text-xs text-[#89949E]">Factory ID</p>
+                <p className="text-xs text-[#89949E]">Factory</p>
                 <p className="mt-1 text-sm font-semibold text-[#263746]">
-                  {selectedNetworkEvent.factory_id}
+                  {selectedNetworkEvent.factory_name}
                 </p>
               </div>
 
@@ -237,6 +239,7 @@ export default function NetworkMonitoringPage({
             <thead>
               <tr className="border-b border-[#E9EDF0] text-[10px] font-semibold tracking-wide text-[#89949E]">
                 <th className="pb-3 pr-4">PROTOCOL</th>
+                <th className="pb-3 pr-4">FACTORY</th>
                 <th className="pb-3 pr-4">SOURCE IP</th>
                 <th className="pb-3 pr-4">DESTINATION IP</th>
                 <th className="pb-3 pr-4">PACKETS</th>
@@ -249,13 +252,13 @@ export default function NetworkMonitoringPage({
             <tbody>
               {networkEventsLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-[#89949E]">
+                  <td colSpan={8} className="py-10 text-center text-[#89949E]">
                     Loading network events...
                   </td>
                 </tr>
               ) : filteredNetworkEvents.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-[#89949E]">
+                  <td colSpan={8} className="py-10 text-center text-[#89949E]">
                     {networkEvents.length === 0
                       ? 'No network events have been recorded yet.'
                       : 'No events match your search or filter.'}
@@ -277,6 +280,10 @@ export default function NetworkMonitoringPage({
                         }`}>
                           {event.protocol}
                         </span>
+                      </td>
+
+                      <td className="py-4 pr-4">
+                        <FactoryChip name={event.factory_name} id={event.factory_id} />
                       </td>
 
                       <td className="py-4 pr-4 font-medium text-[#52616D]">

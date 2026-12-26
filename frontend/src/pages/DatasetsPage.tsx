@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import { Cable, ShieldCheck } from 'lucide-react'
 
 import api from '../services/api'
+import FactoryChip from '../components/FactoryChip'
 import PrivacyPanel from '../components/PrivacyPanel'
 import type { FactoryItem, UploadedDataset } from '../types'
 
@@ -207,14 +208,10 @@ export default function DatasetsPage({
           </p>
         ) : uploadedDatasets.filter((dataset) => {
           const search = datasetSearch.toLowerCase()
-          const factoryName = factories.find(
-            (factory) => factory.id === dataset.factory_id
-          )?.name || ''
-
           return (
             dataset.filename.toLowerCase().includes(search) ||
             dataset.dataset_type.toLowerCase().includes(search) ||
-            factoryName.toLowerCase().includes(search)
+            dataset.factory_name.toLowerCase().includes(search)
           )
         }).length === 0 ? (
           <p className="py-10 text-center text-sm text-[#89949E]">
@@ -240,14 +237,10 @@ export default function DatasetsPage({
                 {uploadedDatasets
                   .filter((dataset) => {
                     const search = datasetSearch.toLowerCase()
-                    const factoryName = factories.find(
-                      (factory) => factory.id === dataset.factory_id
-                    )?.name || ''
-
                     return (
                       dataset.filename.toLowerCase().includes(search) ||
                       dataset.dataset_type.toLowerCase().includes(search) ||
-                      factoryName.toLowerCase().includes(search)
+                      dataset.factory_name.toLowerCase().includes(search)
                     )
                   })
                   .map((dataset) => (
@@ -280,9 +273,7 @@ export default function DatasetsPage({
                       </td>
 
                       <td className="py-4 pr-4 text-[#778590]">
-                        {factories.find(
-                          (factory) => factory.id === dataset.factory_id
-                        )?.name || `Factory #${dataset.factory_id}`}
+                        <FactoryChip name={dataset.factory_name} id={dataset.factory_id} />
                       </td>
 
                       <td className="py-4 pr-4 text-[#778590]">
@@ -345,7 +336,7 @@ export default function DatasetsPage({
                 Dataset Details
               </h2>
               <p className="mt-1 text-xs text-[#82909C]">
-                {selectedDataset.filename}
+                {selectedDataset.filename} · {selectedDataset.factory_name}
               </p>
             </div>
 

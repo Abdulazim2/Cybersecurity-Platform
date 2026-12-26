@@ -9,17 +9,12 @@ from app.core.dependencies import (
 
 from app.models.user import User
 from app.models.factory import Factory
-from app.services.company import get_company
 
 from app.schemas.factory import (
     FactoryCreate,
     FactoryUpdate,
     FactoryResponse
 )
-
-
-# The platform serves one company with at most three active factories.
-MAX_ACTIVE_FACTORIES = 3
 
 
 router = APIRouter(
@@ -54,7 +49,7 @@ def get_target_factory(
 
 # ==========================================
 # 1. Create Factory
-# Admin / Super Admin: at most MAX_ACTIVE_FACTORIES active
+# Admin / Super Admin
 # ==========================================
 
 @router.post(
@@ -69,23 +64,6 @@ def create_factory(
         require_role("Admin")
     )
 ):
-    # Lock the company row until commit, so two simultaneous requests
-    # cannot both pass the limit check below.
-    get_company(db, lock=True)
-
-    active_factories = db.query(Factory).filter(
-        Factory.is_active.is_(True)
-    ).count()
-
-    if active_factories >= MAX_ACTIVE_FACTORIES:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Factory limit reached: at most {MAX_ACTIVE_FACTORIES} "
-                "active factories are allowed"
-            )
-        )
-
     new_factory = Factory(
         name=factory_data.name,
         location=factory_data.location,

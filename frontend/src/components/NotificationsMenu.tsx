@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Bell } from 'lucide-react'
 
 import type { Notification } from '../types'
+import FactoryChip from './FactoryChip'
 
 type NotificationsMenuProps = {
   notifications: Notification[]
@@ -104,6 +105,15 @@ export default function NotificationsMenu({
               {notification.notification_type}
             </span>
           </div>
+
+          {notification.factory_name && (
+            <p className="mt-1.5">
+              <FactoryChip
+                name={notification.factory_name}
+                id={notification.factory_id}
+              />
+            </p>
+          )}
 
           <p className="mt-1 text-xs leading-5 text-[#687684]">
             {notification.message}

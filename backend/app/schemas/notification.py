@@ -7,6 +7,10 @@ class NotificationResponse(BaseModel):
     id: int
     prediction_id: int | None
 
+    # The factory of the prediction; None for general notifications.
+    factory_id: int | None
+    factory_name: str | None
+
     title: str
     message: str
     notification_type: str

@@ -26,6 +26,9 @@ export type DashboardStatistics = {
 export type Notification = {
   id: number
   prediction_id: number | null
+  // Null for notifications that are not about one factory.
+  factory_id: number | null
+  factory_name: string | null
   title: string
   message: string
   notification_type: string
@@ -36,6 +39,7 @@ export type Notification = {
 export type NetworkEvent = {
   id: number
   factory_id: number
+  factory_name: string
   source_ip: string
   destination_ip: string
   protocol: string
@@ -51,6 +55,7 @@ export type NetworkEvent = {
 export type Prediction = {
   id: number
   factory_id: number
+  factory_name: string
   uploaded_dataset_id: number
   record_index: number | null
   model_name: string
@@ -164,6 +169,7 @@ export type RoleItem = {
 export type UploadedDataset = {
   dataset_id: number
   factory_id: number
+  factory_name: string
   uploaded_by: number
   dataset_type: string
   filename: string
@@ -241,6 +247,8 @@ export type AlertCounts = Record<AlertStatus, number>
 
 export type AlertFeedback = {
   alert_id: number
+  factory_id: number
+  factory_name: string
   prediction_id: number
   uploaded_dataset_id: number
   record_index: number | null
@@ -259,6 +267,7 @@ export type FactoryConnection = {
   id: number
   name: string
   factory_id: number
+  factory_name: string
   is_active: boolean
   last_seen: string | null
   created_at: string | null

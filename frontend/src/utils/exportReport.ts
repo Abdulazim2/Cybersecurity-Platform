@@ -16,7 +16,7 @@ export function exportDashboardReport(
     [
       'Network Events',
       'ID',
-      'Factory ID',
+      'Factory',
       'Protocol',
       'Source IP',
       'Destination IP',
@@ -28,7 +28,7 @@ export function exportDashboardReport(
     ...networkEvents.map((event) => [
       'Network Event',
       event.id,
-      event.factory_id,
+      event.factory_name,
       event.protocol,
       event.source_ip,
       event.destination_ip,

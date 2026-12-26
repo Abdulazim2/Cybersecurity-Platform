@@ -36,7 +36,6 @@ TABLES = (
     "notifications",
     "security_alerts",
 )
-MAX_ACTIVE_FACTORIES = 3
 
 
 class MergeError(RuntimeError):
@@ -72,9 +71,8 @@ def _check(connection, keep: int, active: list[int]) -> None:
     ).scalar() != 1:
         raise MergeError(f"Company {keep} does not exist")
 
-    if not 1 <= len(set(active)) <= MAX_ACTIVE_FACTORIES:
-        raise MergeError(
-            f"List between 1 and {MAX_ACTIVE_FACTORIES} active factories")
+    if not active:
+        raise MergeError("List at least one active factory")
 
     known = set(connection.execute(
         text("SELECT id FROM factories")).scalars())

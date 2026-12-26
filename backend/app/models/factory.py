@@ -1,4 +1,5 @@
 ﻿from sqlalchemy import Column, Integer, String, DateTime, Boolean
+from sqlalchemy.orm import declared_attr, relationship
 from sqlalchemy.sql import func
 
 from app.database.connection import Base
@@ -24,3 +25,19 @@ class Factory(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+
+class FactoryNameMixin:
+    """Gives a model with a factory_id its factory's current name.
+
+    Works for deactivated factories too. Lists should load it with
+    joinedload(Model.factory) to avoid one query per row.
+    """
+
+    @declared_attr
+    def factory(cls):
+        return relationship(Factory, viewonly=True)
+
+    @property
+    def factory_name(self) -> str:
+        return self.factory.name

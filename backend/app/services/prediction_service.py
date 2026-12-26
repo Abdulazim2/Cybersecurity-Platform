@@ -70,7 +70,7 @@ def save_prediction_and_notification(
 
             message = (
                 f"Security analysis detected '{label}' "
-                f"at factory ID {dataset.factory_id}. "
+                f"at {dataset.factory_name}. "
                 f"Prediction ID: {new_prediction.id}."
             )
 

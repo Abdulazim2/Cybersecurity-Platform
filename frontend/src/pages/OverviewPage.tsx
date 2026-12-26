@@ -33,6 +33,7 @@ import type {
   TimeRange,
 } from '../types'
 import { exportDashboardReport } from '../utils/exportReport'
+import FactoryChip from '../components/FactoryChip'
 import RiskOverviewPanel from '../components/RiskOverviewPanel'
 
 type OverviewPageProps = {
@@ -378,6 +379,7 @@ export default function OverviewPage({
           <thead>
             <tr className="border-b border-[#EDF0F2] text-[#8A96A0]">
               <th className="pb-3 font-medium">PROTOCOL</th>
+              <th className="pb-3 font-medium">FACTORY</th>
               <th className="pb-3 font-medium">SOURCE</th>
               <th className="pb-3 font-medium">DESTINATION</th>
               <th className="pb-3 font-medium">TIME</th>
@@ -387,13 +389,13 @@ export default function OverviewPage({
           <tbody>
             {networkEventsLoading ? (
               <tr>
-                <td colSpan={4} className="py-8 text-center text-[#89949E]">
+                <td colSpan={5} className="py-8 text-center text-[#89949E]">
                   Loading network events...
                 </td>
               </tr>
             ) : networkEvents.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-8 text-center text-[#89949E]">
+                <td colSpan={5} className="py-8 text-center text-[#89949E]">
                   No network events recorded yet.
                 </td>
               </tr>
@@ -405,6 +407,10 @@ export default function OverviewPage({
                   <tr key={event.id} className="border-b border-[#F0F2F4]">
                     <td className="py-4 font-semibold">
                       {event.protocol}
+                    </td>
+
+                    <td className="py-4 pr-3">
+                      <FactoryChip name={event.factory_name} id={event.factory_id} />
                     </td>
 
                     <td className="py-4 text-[#778590]">

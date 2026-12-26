@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_db, get_current_user
 from app.core.pagination import Pagination, paginate, pagination_params
+from app.models.factory import Factory
+from app.models.prediction import Prediction
 from app.models.user import User
 from app.models.notification import Notification, NotificationRead
 from app.schemas.notification import NotificationResponse
@@ -24,6 +26,16 @@ def get_visible_notifications_query(db, current_user):
     return query
 
 
+def message_with_factory_name(message, factory_id, factory_name):
+    """Older messages were stored with the factory's number, not its name."""
+    if factory_name is None:
+        return message
+
+    return message.replace(
+        f"at factory ID {factory_id}.", f"at {factory_name}.", 1
+    )
+
+
 def read_notification_ids_query(db, current_user):
     """IDs of notifications the current user has marked as read."""
     return db.query(NotificationRead.notification_id).filter(
@@ -41,6 +53,12 @@ def get_notifications(
 ):
     query = get_visible_notifications_query(
         db, current_user
+    ).outerjoin(
+        Prediction, Prediction.id == Notification.prediction_id
+    ).outerjoin(
+        Factory, Factory.id == Prediction.factory_id
+    ).add_columns(
+        Factory.id, Factory.name
     ).order_by(
         Notification.created_at.desc(),
         Notification.id.desc()
@@ -49,7 +67,7 @@ def get_notifications(
     results = paginate(query, pagination, response)
 
     # One query for the read state of the whole page (no N+1).
-    page_ids = [notification.id for notification in results]
+    page_ids = [notification.id for notification, _, _ in results]
     read_ids = set()
 
     if page_ids:
@@ -62,12 +80,16 @@ def get_notifications(
 
     items = []
 
-    for notification in results:
+    for notification, factory_id, factory_name in results:
         item = NotificationResponse(
             id=notification.id,
             prediction_id=notification.prediction_id,
+            factory_id=factory_id,
+            factory_name=factory_name,
             title=notification.title,
-            message=notification.message,
+            message=message_with_factory_name(
+                notification.message, factory_id, factory_name
+            ),
             notification_type=notification.notification_type,
             is_read=notification.id in read_ids,
             created_at=notification.created_at

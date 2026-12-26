@@ -92,6 +92,7 @@ class SensorListResponse(BaseModel):
     id: int
     name: str
     factory_id: int
+    factory_name: str
     is_active: bool
     last_seen: datetime | None = None
     created_at: datetime | None = None

@@ -1,4 +1,4 @@
-"""Tests for the single-company scope and the three-factory limit."""
+"""Tests for the single-company scope."""
 
 import importlib.util
 from pathlib import Path
@@ -48,43 +48,17 @@ def active_count():
 
 # The fixture starts with two active factories.
 @pytest.mark.parametrize("role", ["admin_id", "super_admin_id"])
-def test_fourth_active_factory_is_rejected(test_environment, role):
+def test_any_number_of_factories_can_be_active(test_environment, role):
     client, data = test_environment
 
-    assert create_factory(client, data[role], "Three").status_code == 201
+    for number in range(3, 11):
+        response = create_factory(client, data[role], f"Factory {number}")
+        assert response.status_code == 201
 
-    fourth = create_factory(client, data[role], "Four")
+    assert active_count() == 10
 
-    assert fourth.status_code == 409
-    assert "at most 3" in fourth.json()["detail"]
-    assert active_count() == 3
-
-
-def test_deactivated_factory_frees_a_place(test_environment):
-    client, data = test_environment
-    admin = data["admin_id"]
-
-    third = create_factory(client, admin, "Three").json()
-    assert create_factory(client, admin, "Four").status_code == 409
-
-    deleted = client.delete(
-        f"/factories/{third['id']}", headers=make_headers(admin)
-    )
-    assert deleted.status_code == 200
-    assert create_factory(client, admin, "Four").status_code == 201
-    assert create_factory(client, admin, "Five").status_code == 409
-
-
-def test_factory_cannot_be_reactivated_past_the_limit(test_environment):
-    client, data = test_environment
-
-    response = client.put(
-        f"/factories/{data['factory_id']}",
-        headers=make_headers(data["admin_id"]),
-        json={"is_active": True},
-    )
-
-    assert response.status_code == 422
+    listed = client.get("/factories/", headers=make_headers(data[role]))
+    assert len(listed.json()) == 10
 
 
 def test_choosing_a_company_for_a_user_is_rejected(test_environment):
@@ -207,7 +181,7 @@ def tables_with_company_id(module, connection):
 
 def test_migration_round_trip_keeps_the_company_id(migration):
     module, connection = migration
-    add_rows(connection, [7], active=3, inactive=2)
+    add_rows(connection, [7], active=4, inactive=2)
 
     module.upgrade()
 
@@ -215,7 +189,7 @@ def test_migration_round_trip_keeps_the_company_id(migration):
     assert connection.execute(
         text("SELECT id FROM companies")).scalars().all() == [7]
     assert connection.execute(
-        text("SELECT count(*) FROM factories")).scalar() == 5
+        text("SELECT count(*) FROM factories")).scalar() == 6
 
     with pytest.raises(IntegrityError):
         connection.execute(text("INSERT INTO companies VALUES (8, 'B')"))
@@ -224,7 +198,7 @@ def test_migration_round_trip_keeps_the_company_id(migration):
 
     assert tables_with_company_id(module, connection) == set(module.TABLES)
     assert connection.execute(text(
-        "SELECT company_id FROM factories")).scalars().all() == [7] * 5
+        "SELECT company_id FROM factories")).scalars().all() == [7] * 6
     connection.execute(text("INSERT INTO companies VALUES (8, 'B')"))
 
 
@@ -240,7 +214,6 @@ def test_migration_creates_the_company_of_a_new_database(migration):
 @pytest.mark.parametrize(
     "companies, active, message", [
         ([1, 2], 1, "Found 2 companies"),
-        ([1], 4, "Found 4 active factories"),
     ]
 )
 def test_migration_refuses_and_changes_nothing(

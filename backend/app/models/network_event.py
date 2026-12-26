@@ -3,9 +3,10 @@ from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
 from sqlalchemy.sql import func
 
 from app.database.connection import Base
+from app.models.factory import FactoryNameMixin
 
 
-class NetworkEvent(Base):
+class NetworkEvent(FactoryNameMixin, Base):
     __tablename__ = "network_events"
 
     id = Column(Integer, primary_key=True, index=True)
