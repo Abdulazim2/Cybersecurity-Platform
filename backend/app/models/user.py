@@ -23,12 +23,6 @@ class User(Base):
 
     hashed_password = Column(String(255), nullable=False)
 
-    company_id = Column(
-        Integer,
-        ForeignKey("companies.id"),
-        nullable=False
-    )
-
     role_id = Column(
         Integer,
         ForeignKey("roles.id"),

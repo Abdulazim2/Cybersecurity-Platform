@@ -1,11 +1,10 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, is_super_admin, require_role
-from app.models.company import Company
+from app.core.dependencies import get_db, require_role
 from app.models.user import User
 from app.services.pseudonymization import (
     IDENTIFIER_FIELDS,
@@ -24,10 +23,10 @@ class PrivacyStatus(BaseModel):
 
 
 class PseudonymLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal["ip", "user"]
     value: str = Field(min_length=1, max_length=255)
-    # Super Admin only: the company whose tokens to compute.
-    company_id: int | None = Field(default=None, gt=0)
 
 
 class PseudonymLookupResult(BaseModel):
@@ -58,24 +57,7 @@ def lookup_pseudonym(
     One-way: it never turns a token back into the real value. Admins only.
     """
 
-    company_id = current_user.company_id
-
-    if is_super_admin(current_user, db):
-        if lookup.company_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="company_id is required for Super Admin",
-            )
-
-        if db.get(Company, lookup.company_id) is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Company not found",
-            )
-
-        company_id = lookup.company_id
-
-    pseudonymizer = get_pseudonymizer(company_id)
+    pseudonymizer = get_pseudonymizer(db)
 
     if pseudonymizer is None:
         raise HTTPException(

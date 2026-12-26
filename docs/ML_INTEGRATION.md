@@ -8,7 +8,7 @@ environment variable**. No route, database or frontend change is needed.
 
 ```
 POST /ml/predict {dataset_id, record_index}
-  -> RBAC + company scoping (backend)
+  -> RBAC (backend)
   -> record = dataset.records[record_index]       (a dict: one CSV/JSON row)
   -> adapter.predict([record])                    (your code)
   -> validate against MLInferenceResult           (backend)
@@ -90,7 +90,7 @@ Alerts and risk scoring share these sets, so they cannot disagree.
 ## 4.1 Risk scoring
 
 `GET /risk/overview?window_hours=72` returns a risk score for every
-active factory and for the company; each prediction also carries
+active factory, and overall; each prediction also carries
 `threat_class`, `risk_score` and `risk_level`. The formula
 (`backend/app/services/risk_service.py`) is:
 
@@ -100,7 +100,7 @@ active factory and for the company; each prediction also carries
 | Time | Risk halves every 6 hours; events older than the window are ignored. |
 | Per model | For each factory and data type (traffic, IoT, system, authorization), keep the highest faded risk. |
 | Factory | `1 - (1 - r_traffic)(1 - r_iot)(1 - r_system)(1 - r_auth)`: several models agreeing raise the risk. |
-| Company | The highest factory risk. |
+| Overall | The highest factory risk. |
 
 Levels: low < 0.3 ≤ medium < 0.6 ≤ high < 0.85 ≤ critical.
 
@@ -174,7 +174,7 @@ tokens, not real values:
 | `authorization_logs` | `username`, `source_ip` | `user-8f3aebfdca22` |
 | `system_logs` | IP addresses inside `message` | `... from ip-5a66de2125ac` |
 
-The same value always gives the same token within a company, so counts and
+The same value always gives the same token, so counts and
 "seen before" features still work. Do not parse IP structure (subnets,
 octets) as features; train on equally pseudonymized data or drop those
 features. Every dataset says whether it was pseudonymized

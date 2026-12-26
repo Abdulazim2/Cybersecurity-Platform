@@ -1,7 +1,7 @@
 # AI-Based Industrial Cybersecurity Monitoring Platform
 
 <p align="center">
-  <strong>AI-Based Cybersecurity Monitoring and Explainable Anomaly Detection Platform for Industrial Multi-Company Environments</strong>
+  <strong>AI-Based Cybersecurity Monitoring and Explainable Anomaly Detection Platform for Industrial Environments</strong>
 </p>
 
 <p align="center">
@@ -16,14 +16,14 @@ The **AI-Based Industrial Cybersecurity Monitoring Platform** is a centralized s
 
 The platform aims to leverage Artificial Intelligence and Machine Learning to analyze industrial security data, identify suspicious activities, and help security teams monitor and respond to potential cyber incidents.
 
-It is designed to support multiple companies and factories through centralized monitoring, role-based access control, security analytics, and explainable AI-based predictions.
+It serves one company with up to three active factories through centralized monitoring, role-based access control, security analytics, and explainable AI-based predictions.
 
 ## Key Objectives
 
 - Monitor cybersecurity activities across industrial environments.
 - Detect suspicious behavior and potential cyberattacks.
 - Analyze system, network, IoT, and authorization logs.
-- Provide centralized monitoring for multiple companies and factories.
+- Provide centralized monitoring for one company and its factories.
 - Generate security alerts and historical incident records.
 - Improve threat visibility through explainable AI techniques.
 
@@ -31,15 +31,15 @@ It is designed to support multiple companies and factories through centralized m
 
 - Secure authentication using JWT (Argon2 password hashing).
 - Login brute-force protection and automatic sign-out on expired sessions.
-- Role-Based Access Control (RBAC) with strict company scoping.
-- Multi-company and factory management.
+- Role-Based Access Control (RBAC): Super Admin, Admin and Security Analyst.
+- Factory management, limited to three active factories.
 - Security dataset uploading and validation.
 - CSV and JSON data ingestion.
 - Network event monitoring.
 - Security notifications and alerts.
 - Alert triage (open, acknowledged, resolved, false positive) with an audit
   trail and exportable analyst feedback for model retraining.
-- Risk score per event, factory and company, combining all detection models.
+- Risk score per event, per factory and overall, combining all detection models.
 - Readable model explanations (SHAP contributions) for every prediction.
 - Factory comparison: detections against the previous period, daily trend,
   detection rate, false-positive rate and mean time to close alerts.
@@ -204,7 +204,7 @@ plain HTTP except to the local machine.
 
 On the platform: at most 500 records and 1 MB per batch, 60 batches a
 minute per connection, the same validation as file uploads, and the
-factory, company and data type always come from the token. Batches are
+factory and data type always come from the token. Batches are
 grouped into one dataset per connection per hour. When an ML model is
 configured, new records are analysed in the background. Each connection
 can get a new token or be disabled on its own.
@@ -218,7 +218,7 @@ can get a new token or be disabled on its own.
   cost the same time as real ones, so response timing does not reveal
   which accounts exist. The counter is kept in process memory; use a shared
   store such as Redis when running several API workers.
-- **Authorization:** role checks on every route, and company and factory
+- **Authorization:** role checks on every route, and factory
   IDs always come from trusted database rows, never from the request.
 - **Sensors:** random per-sensor tokens, stored only as SHA-256 hashes and
   compared in constant time.
@@ -230,8 +230,9 @@ can get a new token or be disabled on its own.
 - **Data protection (Law No. 151/2020):** with `PSEUDONYMIZATION_KEY` set,
   IP addresses and usernames in uploaded datasets (and IP addresses inside
   system log messages) are replaced by HMAC-SHA256 tokens before storage.
-  Tokens are stable per company, so events still correlate, differ between
-  companies, and cannot be reversed; admins can compute the token of a
+  Tokens are stable, so events still correlate, and
+  cannot be reversed. The company's database id is part of every token, so
+  it must never be renumbered; admins can compute the token of a
   known value to search for it.
 - **Alert accountability:** every alert decision is stored with its author,
   time and reason; dismissing or reopening requires a note.
@@ -261,7 +262,7 @@ npm run build
 ```
 backend/
   app/
-    api/        REST routes (auth, users, companies, factories, sensors,
+    api/        REST routes (auth, users, factories, sensors,
                 data upload, network events, predictions, ML, dashboard)
     core/       settings, security, RBAC dependencies, login rate limiter
     ml/         ML model adapters (plug the trained model in here)

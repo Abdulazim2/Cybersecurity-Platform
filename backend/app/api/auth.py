@@ -105,7 +105,6 @@ def get_my_profile(
         "id": current_user.id,
         "username": current_user.username,
         "email": current_user.email,
-        "company_id": current_user.company_id,
         "role_id": current_user.role_id,
         "role_name": role.name if role else None,
         "role_description": role.description if role else None,

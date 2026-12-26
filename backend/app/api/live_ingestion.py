@@ -13,7 +13,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.dependencies import get_db, is_super_admin, require_role
+from app.core.dependencies import get_db, require_role
 from app.core.security import (
     generate_sensor_token,
     hash_sensor_token,
@@ -85,7 +85,7 @@ async def receive_batch(
     """Receive a batch of records from a factory connection.
 
     Body: ``{"records": [{...}, ...]}`` (at most 500 records, 1 MB).
-    Factory, company and data type come from the token, never the body.
+    Factory and data type come from the token, never the body.
     """
 
     sensor, factory = authenticate_connection(db, x_sensor_token)
@@ -175,9 +175,6 @@ def rotate_connection_token(
     query = db.query(FactorySensor).join(
         Factory, Factory.id == FactorySensor.factory_id
     ).filter(FactorySensor.id == sensor_id)
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(Factory.company_id == current_user.company_id)
 
     sensor = query.first()
 

@@ -10,13 +10,6 @@ class NetworkEvent(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
-    company_id = Column(
-        Integer,
-        ForeignKey("companies.id"),
-        nullable=False,
-        index=True
-    )
-
     factory_id = Column(
         Integer,
         ForeignKey("factories.id"),

@@ -63,13 +63,6 @@ export default function ProfilePage({ currentUser, onNavigate }: ProfilePageProp
           </div>
 
           <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
-            <p className="text-xs text-[#89949E]">Company ID</p>
-            <p className="mt-2 text-sm font-semibold text-[#263746]">
-              {currentUser?.company_id ?? 'Not available'}
-            </p>
-          </div>
-
-          <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
             <p className="text-xs text-[#89949E]">Account Status</p>
             <p className={`mt-2 text-sm font-semibold ${
               currentUser?.is_active

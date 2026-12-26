@@ -31,14 +31,14 @@ def row(result, factory_id):
 
 
 def seed(data, entries):
-    """entries: (label, age) pairs for company1's factory."""
+    """entries: (label, age) pairs for the first factory."""
 
     db = TestingSessionLocal()
 
     try:
         for label, age in entries:
             add_prediction(
-                db, data["company1_id"], data["company1_factory_id"],
+                db, data["factory_id"],
                 label, age=age,
             )
     finally:
@@ -70,7 +70,7 @@ def test_periods_are_counted_separately(test_environment):
     ])
 
     entry = row(
-        compare(client, data["analyst_id"]), data["company1_factory_id"]
+        compare(client, data["analyst_id"]), data["factory_id"]
     )
 
     assert (entry["attacks"], entry["suspicious"]) == (2, 1)
@@ -90,7 +90,7 @@ def test_daily_trend_covers_the_period(test_environment):
     ])
 
     result = compare(client, data["analyst_id"], "?days=3")
-    trend = row(result, data["company1_factory_id"])["trend"]
+    trend = row(result, data["factory_id"])["trend"]
 
     # Every UTC day touched by the period, oldest first, without gaps.
     dates = [datetime.fromisoformat(item["date"]).date() for item in trend]
@@ -109,7 +109,7 @@ def test_quiet_factory_has_empty_rates(test_environment):
     client, data = test_environment
 
     entry = row(
-        compare(client, data["analyst_id"]), data["company1_factory_id"]
+        compare(client, data["analyst_id"]), data["factory_id"]
     )
 
     assert entry["predictions"] == 0
@@ -153,7 +153,7 @@ def test_alert_handling_metrics(test_environment):
     finally:
         db.close()
 
-    entry = row(compare(client, data["analyst_id"]), data["company1_factory_id"])
+    entry = row(compare(client, data["analyst_id"]), data["factory_id"])
 
     assert entry["open_alerts"] == 2  # reopened + never handled
     assert entry["closed_alerts"] == 2  # the reopened one does not count
@@ -186,25 +186,21 @@ def test_alerts_closed_before_the_period_are_left_out(test_environment):
     finally:
         db.close()
 
-    entry = row(compare(client, data["analyst_id"]), data["company1_factory_id"])
+    entry = row(compare(client, data["analyst_id"]), data["factory_id"])
 
     assert entry["closed_alerts"] == 0
     assert entry["mean_hours_to_close"] is None
 
 
-def test_scoped_to_own_company(test_environment):
+def test_factories_are_counted_separately(test_environment):
     client, data = test_environment
 
-    flag(data, "attack", company="company2")
+    flag(data, "attack", factory="second_factory_id")
 
-    own = compare(client, data["analyst_id"])
-    factory_ids = {item["factory_id"] for item in own["factories"]}
-
-    assert data["company2_factory_id"] not in factory_ids
-    assert row(own, data["company1_factory_id"])["attacks"] == 0
-
-    everything = compare(client, data["super_admin_id"])
-    assert row(everything, data["company2_factory_id"])["attacks"] == 1
+    for user in ("analyst_id", "super_admin_id"):
+        result = compare(client, data[user])
+        assert row(result, data["factory_id"])["attacks"] == 0
+        assert row(result, data["second_factory_id"])["attacks"] == 1
 
 
 def test_inactive_factories_are_left_out(test_environment):
@@ -213,14 +209,14 @@ def test_inactive_factories_are_left_out(test_environment):
     db = TestingSessionLocal()
 
     try:
-        db.get(Factory, data["company1_factory_id"]).is_active = False
+        db.get(Factory, data["factory_id"]).is_active = False
         db.commit()
     finally:
         db.close()
 
     result = compare(client, data["analyst_id"])
 
-    assert data["company1_factory_id"] not in {
+    assert data["factory_id"] not in {
         item["factory_id"] for item in result["factories"]
     }
 

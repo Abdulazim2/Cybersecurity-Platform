@@ -1,24 +1,4 @@
 
-from sqlalchemy.orm import Session
-
-from app.models.network_event import NetworkEvent
-
-
-def get_company_network_events(
-    db: Session,
-    company_id: int
-):
-    """
-    Retrieve all network events belonging to a specific company.
-    """
-
-    events = db.query(NetworkEvent).filter(
-        NetworkEvent.company_id == company_id
-    ).order_by(
-        NetworkEvent.created_at.desc()
-    ).all()
-
-    return events
 
 def prepare_network_event_features(events):
     """

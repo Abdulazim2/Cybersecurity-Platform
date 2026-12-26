@@ -5,8 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
     get_db,
-    require_role,
-    is_super_admin
+    require_role
 )
 
 from app.core.security import (
@@ -57,11 +56,6 @@ def register_sensor(
         Factory.id == sensor_data.factory_id,
         Factory.is_active.is_(True)
     )
-
-    if not is_super_admin(current_user, db):
-        factory_query = factory_query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     factory = factory_query.first()
 
@@ -156,11 +150,10 @@ def receive_sensor_event(
             detail="Sensor factory is inactive or unavailable"
         )
 
-    # Assign factory and company from trusted database records
+    # Assign the factory from trusted database records
     new_event = NetworkEvent(
         **event_data.model_dump(),
-        factory_id=factory.id,
-        company_id=factory.company_id
+        factory_id=factory.id
     )
 
     try:
@@ -272,12 +265,6 @@ def get_sensor_dashboard_summary(
         Factory.id == FactorySensor.factory_id
     )
 
-    # Restrict regular admins to their own company
-    if not is_super_admin(current_user, db):
-        sensors_query = sensors_query.filter(
-            Factory.company_id == current_user.company_id
-        )
-
     sensor_records = sensors_query.all()
 
     now = datetime.now(timezone.utc)
@@ -333,11 +320,6 @@ def get_factory_sensor_dashboard(
   # Get factories based on user permissions
     factories_query = db.query(Factory)
 
-    if not is_super_admin(current_user, db):
-        factories_query = factories_query.filter(
-            Factory.company_id == current_user.company_id
-        )
-
     factories = factories_query.order_by(Factory.id).all()
 
     # Get sensors belonging to the allowed factories
@@ -345,11 +327,6 @@ def get_factory_sensor_dashboard(
         Factory,
         Factory.id == FactorySensor.factory_id
     )
-
-    if not is_super_admin(current_user, db):
-        sensors_query = sensors_query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     sensors = sensors_query.all()
 
@@ -397,7 +374,6 @@ def get_factory_sensor_dashboard(
                 factory_id=factory.id,
                 factory_name=factory.name,
                 factory_location=factory.location,
-                company_id=factory.company_id,
                 factory_is_active=factory.is_active,
                 total_sensors=total_sensors,
                 online_sensors=online_sensors,
@@ -426,15 +402,8 @@ def get_factory_sensor_dashboard_details(
         Factory.id == factory_id
     )
 
-    # Restrict regular admins to their own company
-    if not is_super_admin(current_user, db):
-        factory_query = factory_query.filter(
-            Factory.company_id == current_user.company_id
-        )
-
     factory = factory_query.first()
 
-    # Do not reveal factories belonging to other companies
     if factory is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -498,8 +467,7 @@ def get_factory_sensor_dashboard_details(
 
     # Get the latest 10 network events for this factory
     recent_events = db.query(NetworkEvent).filter(
-        NetworkEvent.factory_id == factory.id,
-        NetworkEvent.company_id == factory.company_id
+        NetworkEvent.factory_id == factory.id
     ).order_by(
         NetworkEvent.event_time.desc(),
         NetworkEvent.created_at.desc()
@@ -526,7 +494,6 @@ def get_factory_sensor_dashboard_details(
         factory_id=factory.id,
         factory_name=factory.name,
         factory_location=factory.location,
-        company_id=factory.company_id,
         factory_is_active=factory.is_active,
         total_sensors=total_sensors,
         online_sensors=online_sensors,
@@ -556,12 +523,6 @@ def list_sensors(
         Factory,
         Factory.id == FactorySensor.factory_id
     )
-
-    # Restrict regular admins to their own company
-    if not is_super_admin(current_user, db):
-        sensors_query = sensors_query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     sensors_query = sensors_query.order_by(
         FactorySensor.created_at.desc()
@@ -637,15 +598,8 @@ def get_sensor_details(
         FactorySensor.id == sensor_id
     )
 
-    # Restrict regular admins to their own company
-    if not is_super_admin(current_user, db):
-        sensor_record = sensor_record.filter(
-            Factory.company_id == current_user.company_id
-        )
-
     result = sensor_record.first()
 
-    # Do not reveal sensors belonging to other companies
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -710,13 +664,6 @@ def update_sensor_status(
     ).filter(
         FactorySensor.id == sensor_id
     )
-
-    # Regular Admin can manage sensors in their company only.
-    # Super Admin can manage sensors across all companies.
-    if not is_super_admin(current_user, db):
-        sensor_record = sensor_record.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     result = sensor_record.first()
 

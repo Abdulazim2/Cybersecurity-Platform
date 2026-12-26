@@ -25,7 +25,6 @@ export type DashboardStatistics = {
 
 export type Notification = {
   id: number
-  company_id: number
   prediction_id: number | null
   title: string
   message: string
@@ -36,7 +35,6 @@ export type Notification = {
 
 export type NetworkEvent = {
   id: number
-  company_id: number
   factory_id: number
   source_ip: string
   destination_ip: string
@@ -52,7 +50,6 @@ export type NetworkEvent = {
 
 export type Prediction = {
   id: number
-  company_id: number
   factory_id: number
   uploaded_dataset_id: number
   record_index: number | null
@@ -88,7 +85,6 @@ export type RiskLevel = 'low' | 'medium' | 'high' | 'critical'
 export type FactoryRisk = {
   factory_id: number
   factory_name: string
-  company_id: number
   score: number
   level: RiskLevel
   attacks: number
@@ -101,7 +97,7 @@ export type RiskOverview = {
   generated_at: string
   window_hours: number
   half_life_hours: number
-  company: {
+  overall: {
     score: number
     level: RiskLevel
     factories: number
@@ -121,7 +117,6 @@ export type DailyDetections = {
 export type FactoryComparison = {
   factory_id: number
   factory_name: string
-  company_id: number
   risk_score: number
   risk_level: RiskLevel
   predictions: number
@@ -150,21 +145,12 @@ export type FactoryItem = {
   id: number
   name: string
   location: string | null
-  company_id: number
-}
-
-export type CompanyItem = {
-  id: number
-  name: string
-  industry: string | null
-  email: string | null
 }
 
 export type UserItem = {
   id: number
   username: string
   email: string
-  company_id: number
   role_id: number
   is_active: boolean
 }
@@ -177,7 +163,6 @@ export type RoleItem = {
 
 export type UploadedDataset = {
   dataset_id: number
-  company_id: number
   factory_id: number
   uploaded_by: number
   dataset_type: string
@@ -194,7 +179,6 @@ export type CurrentUser = {
   id: number
   username: string
   email: string
-  company_id: number
   role_id: number | null
   role_name: string | null
   role_description: string | null
@@ -224,7 +208,6 @@ export type AlertStatus = 'open' | 'acknowledged' | 'resolved' | 'false_positive
 
 export type AlertSummary = {
   id: number
-  company_id: number
   factory_id: number
   factory_name: string
   prediction_id: number

@@ -34,7 +34,7 @@ def connect(client, data, data_type="traffic_logs", name="Edge collector"):
         "/sensors/",
         json={
             "name": name,
-            "factory_id": data["company1_factory_id"],
+            "factory_id": data["factory_id"],
             "data_type": data_type,
         },
         headers=make_headers(data["admin_id"]),
@@ -89,7 +89,7 @@ def test_unknown_data_type_is_rejected(test_environment):
 
     response = client.post(
         "/sensors/",
-        json={"name": "x collector", "factory_id": data["company1_factory_id"],
+        json={"name": "x collector", "factory_id": data["factory_id"],
               "data_type": "video"},
         headers=make_headers(data["admin_id"]),
     )
@@ -117,7 +117,7 @@ def test_batch_is_stored_as_live_dataset(test_environment, monkeypatch):
     [dataset] = live_datasets()
     assert dataset.records_count == 3
     assert dataset.uploaded_by is None
-    assert dataset.factory_id == data["company1_factory_id"]
+    assert dataset.factory_id == data["factory_id"]
     assert dataset.dataset_type == "traffic_logs"
     assert dataset.filename.startswith("live-Edge-collector-")
     assert dataset.records[0]["protocol"] == "TCP"  # normalized like uploads
@@ -240,18 +240,15 @@ def test_rotating_the_token(test_environment):
     assert send(client, new_token, [flow()]).status_code == 201
 
 
-def test_rotation_is_admin_only_and_scoped(test_environment):
+def test_rotation_is_admin_only(test_environment):
     client, data = test_environment
     created = connect(client, data)
     path = f"/sensors/{created['id']}/rotate-token"
 
     analyst = client.post(path, headers=make_headers(data["analyst_id"]))
-    foreign = client.post(path, headers=make_headers(data["foreign_user_id"]))
 
     assert analyst.status_code == 403
-    assert foreign.status_code == 403  # analyst role in another company
 
-    # A super admin can rotate any company's connection.
     assert client.post(
         path, headers=make_headers(data["super_admin_id"])
     ).status_code == 200

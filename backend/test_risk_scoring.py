@@ -1,5 +1,5 @@
 """Tests for risk scoring: the event formula, aggregation per factory and
-company, company scoping and the risk fields on predictions."""
+overall, and the risk fields on predictions."""
 
 import math
 from datetime import datetime, timedelta, timezone
@@ -102,7 +102,6 @@ def test_independent_evidence_combines():
 
 def add_prediction(
     db,
-    company_id,
     factory_id,
     label,
     confidence=1.0,
@@ -111,12 +110,9 @@ def add_prediction(
     uploaded_by=None,
 ):
     if uploaded_by is None:
-        uploaded_by = db.query(User.id).filter(
-            User.company_id == company_id
-        ).order_by(User.id).limit(1).scalar()
+        uploaded_by = db.query(User.id).order_by(User.id).limit(1).scalar()
 
     dataset = UploadedDataset(
-        company_id=company_id,
         factory_id=factory_id,
         uploaded_by=uploaded_by,
         dataset_type=data_type,
@@ -130,7 +126,6 @@ def add_prediction(
 
     db.add(
         Prediction(
-            company_id=company_id,
             factory_id=factory_id,
             uploaded_dataset_id=dataset.id,
             record_index=0,
@@ -168,11 +163,11 @@ def test_quiet_factory_has_zero_risk(test_environment):
     client, data = test_environment
 
     overview = get_overview(client, data["analyst_id"])
-    entry = factory_entry(overview, data["company1_factory_id"])
+    entry = factory_entry(overview, data["factory_id"])
 
     assert entry["score"] == 0.0
     assert entry["level"] == "low"
-    assert overview["company"]["score"] == 0.0
+    assert overview["overall"]["score"] == 0.0
     assert overview["window_hours"] == 72
 
 
@@ -181,19 +176,19 @@ def test_models_on_different_data_combine(test_environment):
     db = TestingSessionLocal()
 
     try:
-        company, factory = data["company1_id"], data["company1_factory_id"]
-        add_prediction(db, company, factory, "attack", 0.8, "traffic_logs")
-        add_prediction(db, company, factory, "suspicious", 1.0, "iot_logs")
+        factory = data["factory_id"]
+        add_prediction(db, factory, "attack", 0.8, "traffic_logs")
+        add_prediction(db, factory, "suspicious", 1.0, "iot_logs")
         # Same data type: only the highest event counts.
-        add_prediction(db, company, factory, "attack", 0.3, "traffic_logs")
+        add_prediction(db, factory, "attack", 0.3, "traffic_logs")
         # Normal predictions carry no risk.
-        add_prediction(db, company, factory, "normal", 0.99, "system_logs")
+        add_prediction(db, factory, "normal", 0.99, "system_logs")
 
     finally:
         db.close()
 
     overview = get_overview(client, data["analyst_id"])
-    entry = factory_entry(overview, data["company1_factory_id"])
+    entry = factory_entry(overview, data["factory_id"])
 
     # 1 - (1 - 0.8) * (1 - 0.5) = 0.9
     assert entry["score"] == pytest.approx(0.9, abs=1e-3)
@@ -205,10 +200,10 @@ def test_models_on_different_data_combine(test_environment):
     )
     assert entry["last_detection_at"] is not None
 
-    company = overview["company"]
-    assert company["score"] == pytest.approx(0.9, abs=1e-3)
-    assert company["factories_at_risk"] == 1
-    assert company["attacks"] == 2
+    overall = overview["overall"]
+    assert overall["score"] == pytest.approx(0.9, abs=1e-3)
+    assert overall["factories_at_risk"] == 1
+    assert overall["attacks"] == 2
 
 
 def test_old_detections_fade_and_expire(test_environment):
@@ -216,13 +211,13 @@ def test_old_detections_fade_and_expire(test_environment):
     db = TestingSessionLocal()
 
     try:
-        company, factory = data["company1_id"], data["company1_factory_id"]
+        factory = data["factory_id"]
         add_prediction(
-            db, company, factory, "attack", 1.0,
+            db, factory, "attack", 1.0,
             age=timedelta(hours=RISK_HALF_LIFE_HOURS),
         )
         add_prediction(
-            db, company, factory, "attack", 1.0, "iot_logs",
+            db, factory, "attack", 1.0, "iot_logs",
             age=timedelta(hours=100),
         )
 
@@ -231,7 +226,7 @@ def test_old_detections_fade_and_expire(test_environment):
 
     entry = factory_entry(
         get_overview(client, data["analyst_id"]),
-        data["company1_factory_id"],
+        data["factory_id"],
     )
 
     # Faded by one half-life; the 100-hour-old event is outside 72 h.
@@ -240,37 +235,33 @@ def test_old_detections_fade_and_expire(test_environment):
 
     wide = factory_entry(
         get_overview(client, data["analyst_id"], "?window_hours=168"),
-        data["company1_factory_id"],
+        data["factory_id"],
     )
     assert wide["attacks"] == 2
 
 
-def test_risk_is_scoped_to_own_company(test_environment):
+def test_every_role_sees_every_factory_risk(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
         add_prediction(
-            db, data["company2_id"], data["company2_factory_id"], "attack"
+            db, data["second_factory_id"], "attack"
         )
 
     finally:
         db.close()
 
-    analyst_view = get_overview(client, data["analyst_id"])
-    factory_ids = {item["factory_id"] for item in analyst_view["factories"]}
+    for user in ("analyst_id", "super_admin_id"):
+        view = get_overview(client, data[user])
+        entry = factory_entry(view, data["second_factory_id"])
 
-    assert data["company2_factory_id"] not in factory_ids
-    assert analyst_view["company"]["score"] == 0.0
-
-    super_view = get_overview(client, data["super_admin_id"])
-    entry = factory_entry(super_view, data["company2_factory_id"])
-
-    assert entry["score"] == pytest.approx(1.0, abs=1e-3)
-    # Riskiest factory first.
-    assert super_view["factories"][0]["factory_id"] == (
-        data["company2_factory_id"]
-    )
+        assert entry["score"] == pytest.approx(1.0, abs=1e-3)
+        assert view["overall"]["score"] == entry["score"]
+        # Riskiest factory first.
+        assert view["factories"][0]["factory_id"] == (
+            data["second_factory_id"]
+        )
 
 
 def test_inactive_factories_are_left_out(test_environment):
@@ -278,7 +269,7 @@ def test_inactive_factories_are_left_out(test_environment):
     db = TestingSessionLocal()
 
     try:
-        factory = db.get(Factory, data["company1_factory_id"])
+        factory = db.get(Factory, data["factory_id"])
         factory.is_active = False
         db.commit()
 
@@ -287,8 +278,11 @@ def test_inactive_factories_are_left_out(test_environment):
 
     overview = get_overview(client, data["analyst_id"])
 
-    assert overview["factories"] == []
-    assert overview["company"]["factories"] == 0
+    # Only the second, still active factory is left.
+    assert [item["factory_id"] for item in overview["factories"]] == [
+        data["second_factory_id"]
+    ]
+    assert overview["overall"]["factories"] == 1
 
 
 @pytest.mark.parametrize("window", ["0", "721", "abc"])
@@ -309,7 +303,7 @@ def test_predictions_include_event_risk(test_environment):
 
     try:
         add_prediction(
-            db, data["company1_id"], data["company1_factory_id"],
+            db, data["factory_id"],
             "suspicious", 0.9,
         )
 

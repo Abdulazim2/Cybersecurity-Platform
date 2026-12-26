@@ -9,7 +9,6 @@ from app.core.dependencies import (
 )
 from app.core.security import hash_password
 from app.models.user import User
-from app.models.company import Company
 from app.models.role import Role
 from app.schemas.user import UserCreate, UserResponse, UserUpdate
 
@@ -19,23 +18,15 @@ router = APIRouter(prefix="/users", tags=["Users"])
 
 # ==========================================
 # Helper 1: Get Target User
-# Super Admin: Global access
-# Admin / Analyst: Own company only
 # ==========================================
 
 def get_target_user(
     user_id: int,
-    db: Session,
-    current_user: User
+    db: Session
 ):
     query = db.query(User).filter(
         User.id == user_id
     )
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            User.company_id == current_user.company_id
-        )
 
     user = query.first()
 
@@ -76,8 +67,7 @@ def protect_super_admin_target(
 
 # ==========================================
 # 1. Register New User
-# Admin: Own Company
-# Super Admin: Any Existing Company
+# Admin / Super Admin
 # ==========================================
 
 @router.post(
@@ -94,23 +84,6 @@ def register_user(
         current_user,
         db
     )
-
-    # Determine target company
-    if super_admin:
-        target_company_id = user_data.company_id
-    else:
-        target_company_id = current_user.company_id
-
-    # Verify company exists
-    company = db.query(Company).filter(
-        Company.id == target_company_id
-    ).first()
-
-    if not company:
-        raise HTTPException(
-            status_code=404,
-            detail="Company not found"
-        )
 
     # Check duplicate username
     existing_username = db.query(User).filter(
@@ -161,7 +134,6 @@ def register_user(
         hashed_password=hash_password(
             user_data.password
         ),
-        company_id=target_company_id,
         role_id=user_data.role_id,
         is_active=True
     )
@@ -183,8 +155,7 @@ def register_user(
 
 # ==========================================
 # 2. Get All Users
-# Admin / Analyst: Own Company
-# Super Admin: All Companies
+# Admin / Analyst / Super Admin
 # ==========================================
 
 @router.get(
@@ -198,11 +169,6 @@ def get_all_users(
     )
 ):
     query = db.query(User)
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            User.company_id == current_user.company_id
-        )
 
     return query.order_by(User.id).all()
 
@@ -224,15 +190,13 @@ def get_user_by_id(
 ):
     return get_target_user(
         user_id,
-        db,
-        current_user
+        db
     )
 
 
 # ==========================================
 # 4. Update User
-# Admin: Own Company
-# Super Admin: All Companies
+# Admin / Super Admin
 # ==========================================
 
 @router.put(
@@ -254,8 +218,7 @@ def update_user(
 
     user = get_target_user(
         user_id,
-        db,
-        current_user
+        db
     )
 
     protect_super_admin_target(
@@ -315,7 +278,7 @@ def update_user(
                     detail="Cannot demote the last active Super Admin"
                 )
 
-        # Protect last active Admin in the company
+        # Protect last active Admin
         if (
             target_role
             and target_role.name == "Admin"
@@ -325,7 +288,6 @@ def update_user(
                 Role,
                 User.role_id == Role.id
             ).filter(
-                User.company_id == user.company_id,
                 User.is_active.is_(True),
                 Role.name == "Admin"
             ).count()
@@ -333,7 +295,7 @@ def update_user(
             if active_admins <= 1:
                 raise HTTPException(
                     status_code=400,
-                    detail="Cannot demote the last active Admin in this company"
+                    detail="Cannot demote the last active Admin"
                 )
 
     # Check duplicate username
@@ -417,8 +379,7 @@ def update_user(
 
 # ==========================================
 # 5. Delete User (Soft Delete)
-# Admin: Own Company
-# Super Admin: All Companies
+# Admin / Super Admin
 # ==========================================
 
 @router.delete("/{user_id}")
@@ -436,8 +397,7 @@ def delete_user(
 
     user = get_target_user(
         user_id,
-        db,
-        current_user
+        db
     )
 
     protect_super_admin_target(
@@ -456,14 +416,13 @@ def delete_user(
         Role.id == user.role_id
     ).first()
 
-    # Protect last active Admin in the company
+    # Protect last active Admin
     if target_role and target_role.name == "Admin":
 
         active_admins = db.query(User).join(
             Role,
             User.role_id == Role.id
         ).filter(
-            User.company_id == user.company_id,
             User.is_active.is_(True),
             Role.name == "Admin"
         ).count()

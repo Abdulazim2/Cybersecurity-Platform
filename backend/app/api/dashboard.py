@@ -3,8 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
     get_db,
-    require_role,
-    is_super_admin
+    require_role
 )
 
 from app.models.user import User
@@ -34,16 +33,8 @@ def get_dashboard(
         require_role("Admin", "Security Analyst")
     )
 ):
-    # Super Admin receives platform-wide statistics.
-    # Other users receive statistics for their own company.
-    target_company_id = None
-
-    if not is_super_admin(current_user, db):
-        target_company_id = current_user.company_id
-
     statistics = get_dashboard_statistics(
         db=db,
-        company_id=target_company_id,
         hours=hours
     )
 

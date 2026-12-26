@@ -5,11 +5,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import CORS_ORIGINS, ENABLE_API_DOCS
-from app.database.connection import test_database_connection
+from app.database.connection import SessionLocal, test_database_connection
 
 from app.api.auth import router as auth_router
 from app.api.users import router as users_router
-from app.api.companies import router as companies_router
 from app.api.factories import router as factories_router
 from app.api.network_events import router as network_events_router
 from app.api.data_upload import router as data_upload_router
@@ -23,6 +22,7 @@ from app.api.risk import router as risk_router
 from app.api.alerts import router as alerts_router
 from app.api.privacy import router as privacy_router
 from app.api.live_ingestion import router as live_ingestion_router
+from app.services.company import refuse_multiple_companies
 from app.services.ml_inference_service import (
     MLModelUnavailableError,
     get_model_adapter,
@@ -31,6 +31,9 @@ from app.services.ml_inference_service import (
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    with SessionLocal() as db:
+        refuse_multiple_companies(db)
+
     # Load the ML model once at startup instead of on the first request.
     # A broken model never stops the API: /ml/status reports "error".
     try:
@@ -85,7 +88,7 @@ async def add_security_headers(request: Request, call_next):
 
     if not request.url.path.startswith(DOCS_PATHS):
         response.headers.setdefault("Content-Security-Policy", API_CSP)
-        # API responses carry tenant data: never cache them.
+        # API responses carry security data: never cache them.
         response.headers.setdefault("Cache-Control", "no-store")
 
     if request.url.scheme == "https":
@@ -99,7 +102,6 @@ async def add_security_headers(request: Request, call_next):
 
 app.include_router(auth_router)
 app.include_router(users_router)
-app.include_router(companies_router)
 app.include_router(factories_router)
 app.include_router(live_ingestion_router)
 app.include_router(sensors_router)

@@ -15,13 +15,6 @@ class FactoryCreate(BaseModel):
         max_length=200
     )
 
-    # Required only for Super Admin at API level.
-    # Ordinary Admin always uses their own company.
-    company_id: int | None = Field(
-        default=None,
-        gt=0
-    )
-
 
 class FactoryUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -42,7 +35,6 @@ class FactoryResponse(BaseModel):
     id: int
     name: str
     location: str | None = None
-    company_id: int
     is_active: bool
 
     model_config = ConfigDict(from_attributes=True)

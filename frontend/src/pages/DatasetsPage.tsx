@@ -113,7 +113,7 @@ export default function DatasetsPage({
             </select>
             {factories.length === 0 && (
               <p className="mt-2 text-xs text-[#A06B35]">
-                No factories available for your company.
+                No factories available.
               </p>
             )}
           </div>
@@ -184,7 +184,7 @@ export default function DatasetsPage({
               Uploaded Datasets
             </h2>
             <p className="mt-1 text-xs text-[#82909C]">
-              Datasets uploaded by your company.
+              Datasets uploaded to the platform.
             </p>
           </div>
 

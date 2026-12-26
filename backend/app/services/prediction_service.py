@@ -8,7 +8,7 @@ from app.models.uploaded_dataset import UploadedDataset
 from app.schemas.prediction import PredictionCreate
 
 from app.services.alert_service import create_alert_for_prediction
-from app.services.notification_service import create_company_notification
+from app.services.notification_service import create_notification
 from app.services.prediction_evaluator import evaluate_prediction_severity
 
 
@@ -22,7 +22,7 @@ def save_prediction_and_notification(
 ) -> Prediction:
     """Save a prediction and its notification in one transaction.
 
-    Company, factory and dataset IDs always come from ``dataset``.
+    Factory and dataset IDs always come from ``dataset``.
     Raises ValueError, before anything is written, when the prediction
     names a different dataset or a record outside it.
     """
@@ -44,7 +44,6 @@ def save_prediction_and_notification(
         **prediction_data.model_dump(
             exclude={"uploaded_dataset_id"}
         ),
-        company_id=dataset.company_id,
         factory_id=dataset.factory_id,
         uploaded_dataset_id=dataset.id
     )
@@ -75,9 +74,8 @@ def save_prediction_and_notification(
                 f"Prediction ID: {new_prediction.id}."
             )
 
-            create_company_notification(
+            create_notification(
                 db=db,
-                company_id=dataset.company_id,
                 title=title,
                 message=message,
                 notification_type=severity,

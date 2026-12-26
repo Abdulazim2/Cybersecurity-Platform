@@ -354,7 +354,7 @@ export default function ConnectionsPage({ factories, canManage }: ConnectionsPag
       <section>
         <h1 className="text-2xl font-semibold tracking-tight">Factory Connections</h1>
         <p className="mt-3 rounded-lg border border-[#E5E9ED] bg-white p-5 text-sm text-[#53616E]">
-          Only company administrators can connect factories. Live data from connected factories appears in Datasets, Alerts and the risk overview.
+          Only administrators can connect factories. Live data from connected factories appears in Datasets, Alerts and the risk overview.
         </p>
       </section>
     )

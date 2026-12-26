@@ -3,8 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
     get_db,
-    require_role,
-    is_super_admin
+    require_role
 )
 from app.core.pagination import Pagination, paginate, pagination_params
 
@@ -62,13 +61,6 @@ def get_predictions(
 ):
     query = db.query(Prediction)
 
-    # Super Admin sees all companies.
-    # Other users see their own company's predictions.
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Prediction.company_id == current_user.company_id
-        )
-
     query = query.order_by(
         Prediction.created_at.desc(),
         Prediction.id.desc()
@@ -91,12 +83,6 @@ def get_prediction(
     query = db.query(Prediction).filter(
         Prediction.id == prediction_id
     )
-
-    # Prevent cross-company access for ordinary users.
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Prediction.company_id == current_user.company_id
-        )
 
     prediction = query.first()
 

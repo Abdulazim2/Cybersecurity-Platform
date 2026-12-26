@@ -11,13 +11,11 @@ from app.models.factory import Factory
 
 def get_dashboard_statistics(
     db: Session,
-    company_id: int | None = None,
     hours: int | None = None
 ):
     """
     Retrieve dashboard statistics.
 
-    company_id=None means platform-wide statistics.
     hours=None means all-time statistics.
     """
 
@@ -28,11 +26,6 @@ def get_dashboard_statistics(
 
     # 1. Uploaded datasets
     datasets_query = db.query(UploadedDataset)
-
-    if company_id is not None:
-        datasets_query = datasets_query.filter(
-            UploadedDataset.company_id == company_id
-        )
 
     if cutoff is not None:
         datasets_query = datasets_query.filter(
@@ -50,11 +43,6 @@ def get_dashboard_statistics(
     # 2. Network events
     events_query = db.query(NetworkEvent)
 
-    if company_id is not None:
-        events_query = events_query.filter(
-            NetworkEvent.company_id == company_id
-        )
-
     if cutoff is not None:
         event_timestamp = func.coalesce(
             NetworkEvent.event_time,
@@ -70,11 +58,6 @@ def get_dashboard_statistics(
 
     # 3. AI predictions
     predictions_query = db.query(Prediction)
-
-    if company_id is not None:
-        predictions_query = predictions_query.filter(
-            Prediction.company_id == company_id
-        )
 
     if cutoff is not None:
         predictions_query = predictions_query.filter(
@@ -124,11 +107,6 @@ def get_dashboard_statistics(
         Factory.is_active.is_(True)
     )
 
-    if company_id is not None:
-        factories_query = factories_query.filter(
-            Factory.company_id == company_id
-        )
-
     factories = factories_query.all()
     factory_statistics = []
 
@@ -140,14 +118,6 @@ def get_dashboard_statistics(
         factory_predictions = db.query(Prediction).filter(
             Prediction.factory_id == factory.id
         )
-
-        if company_id is not None:
-            factory_datasets = factory_datasets.filter(
-                UploadedDataset.company_id == company_id
-            )
-            factory_predictions = factory_predictions.filter(
-                Prediction.company_id == company_id
-            )
 
         if cutoff is not None:
             factory_datasets = factory_datasets.filter(

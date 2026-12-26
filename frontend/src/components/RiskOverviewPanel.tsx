@@ -34,7 +34,7 @@ export default function RiskOverviewPanel() {
     return () => window.clearInterval(interval)
   }, [])
 
-  const company = overview?.company
+  const overall = overview?.overall
 
   return (
     <section className="mb-6 rounded-lg border border-[#E5E9ED] bg-white">
@@ -53,29 +53,29 @@ export default function RiskOverviewPanel() {
           </div>
         </div>
 
-        {company && (
+        {overall && (
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wide text-[#82909C]">
-                Company risk
+                Overall risk
               </p>
               <div className="mt-1 flex items-center gap-2">
                 <span className="text-2xl font-semibold tracking-tight">
-                  {formatRisk(company.score)}
+                  {formatRisk(overall.score)}
                 </span>
-                <RiskBadge level={company.level} />
+                <RiskBadge level={overall.level} />
               </div>
             </div>
 
             <div className="text-xs text-[#53616E]">
               <p>
-                <span className="font-semibold">{company.factories_at_risk}</span>
-                {' '}of {company.factories} factories at high risk
+                <span className="font-semibold">{overall.factories_at_risk}</span>
+                {' '}of {overall.factories} factories at high risk
               </p>
               <p className="mt-1">
-                <span className="font-semibold text-red-700">{company.attacks}</span> attacks
+                <span className="font-semibold text-red-700">{overall.attacks}</span> attacks
                 {' · '}
-                <span className="font-semibold text-amber-700">{company.suspicious}</span> suspicious
+                <span className="font-semibold text-amber-700">{overall.suspicious}</span> suspicious
               </p>
             </div>
           </div>

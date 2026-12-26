@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, is_super_admin, require_role
+from app.core.dependencies import get_db, require_role
 from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.alert import AlertEvent, SecurityAlert
 from app.models.factory import Factory
@@ -32,17 +32,12 @@ router = APIRouter(prefix="/alerts", tags=["Alerts"])
 analyst = require_role("Admin", "Security Analyst")
 
 
-def _scoped_alerts(db: Session, current_user: User):
+def _alert_rows(db: Session):
     query = (
         db.query(SecurityAlert, Factory.name, Prediction)
         .join(Factory, Factory.id == SecurityAlert.factory_id)
         .join(Prediction, Prediction.id == SecurityAlert.prediction_id)
     )
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            SecurityAlert.company_id == current_user.company_id
-        )
 
     return query
 
@@ -54,7 +49,6 @@ def _summary(alert: SecurityAlert, factory_name: str, prediction) -> dict:
 
     return {
         "id": alert.id,
-        "company_id": alert.company_id,
         "factory_id": alert.factory_id,
         "factory_name": factory_name,
         "prediction_id": alert.prediction_id,
@@ -70,14 +64,13 @@ def _summary(alert: SecurityAlert, factory_name: str, prediction) -> dict:
     }
 
 
-def _get_scoped_alert(db: Session, current_user: User, alert_id: int):
+def _get_alert(db: Session, alert_id: int):
     row = (
-        _scoped_alerts(db, current_user)
+        _alert_rows(db)
         .filter(SecurityAlert.id == alert_id)
         .first()
     )
 
-    # Another company's alert looks the same as a missing one.
     if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found"
@@ -96,7 +89,7 @@ def list_alerts(
     db: Session = Depends(get_db),
     current_user: User = Depends(analyst),
 ):
-    query = _scoped_alerts(db, current_user)
+    query = _alert_rows(db)
 
     if status_filter is not None:
         query = query.filter(SecurityAlert.status == status_filter)
@@ -121,11 +114,6 @@ def count_alerts(
 ):
     query = db.query(SecurityAlert.status, func.count(SecurityAlert.id))
 
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            SecurityAlert.company_id == current_user.company_id
-        )
-
     counts = dict(query.group_by(SecurityAlert.status).all())
 
     return {name: counts.get(name, 0) for name in STATUSES}
@@ -141,7 +129,7 @@ def list_analyst_feedback(
     """Analyst verdicts on closed alerts, for retraining the models."""
 
     query = (
-        _scoped_alerts(db, current_user)
+        _alert_rows(db)
         .filter(SecurityAlert.status.in_(("resolved", "false_positive")))
         .order_by(SecurityAlert.updated_at.desc(), SecurityAlert.id.desc())
     )
@@ -174,9 +162,7 @@ def get_alert(
     db: Session = Depends(get_db),
     current_user: User = Depends(analyst),
 ):
-    alert, factory_name, prediction = _get_scoped_alert(
-        db, current_user, alert_id
-    )
+    alert, factory_name, prediction = _get_alert(db, alert_id)
 
     events = (
         db.query(AlertEvent, User.username)
@@ -211,9 +197,7 @@ def update_alert_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(analyst),
 ):
-    alert, factory_name, prediction = _get_scoped_alert(
-        db, current_user, alert_id
-    )
+    alert, factory_name, prediction = _get_alert(db, alert_id)
 
     try:
         alert = change_alert_status(

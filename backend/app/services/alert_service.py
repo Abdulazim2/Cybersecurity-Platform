@@ -51,7 +51,6 @@ def create_alert_for_prediction(
     """Add an open alert for a flagged prediction (caller commits)."""
 
     alert = SecurityAlert(
-        company_id=prediction.company_id,
         factory_id=prediction.factory_id,
         prediction_id=prediction.id,
         severity=severity,

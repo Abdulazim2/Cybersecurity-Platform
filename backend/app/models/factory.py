@@ -1,4 +1,4 @@
-﻿from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean
+﻿from sqlalchemy import Column, Integer, String, DateTime, Boolean
 from sqlalchemy.sql import func
 
 from app.database.connection import Base
@@ -12,12 +12,6 @@ class Factory(Base):
     name = Column(String(150), nullable=False)
 
     location = Column(String(200), nullable=True)
-
-    company_id = Column(
-        Integer,
-        ForeignKey("companies.id"),
-        nullable=False
-    )
 
     is_active = Column(
         Boolean,

@@ -52,7 +52,6 @@ class Explanation(BaseModel):
 class PredictionResponse(BaseModel):
     id: int
 
-    company_id: int
     factory_id: int
     uploaded_dataset_id: int
 

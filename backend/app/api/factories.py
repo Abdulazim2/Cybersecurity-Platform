@@ -4,19 +4,22 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import (
     get_db,
-    require_role,
-    is_super_admin
+    require_role
 )
 
 from app.models.user import User
 from app.models.factory import Factory
-from app.models.company import Company
+from app.services.company import get_company
 
 from app.schemas.factory import (
     FactoryCreate,
     FactoryUpdate,
     FactoryResponse
 )
+
+
+# The platform serves one company with at most three active factories.
+MAX_ACTIVE_FACTORIES = 3
 
 
 router = APIRouter(
@@ -27,24 +30,16 @@ router = APIRouter(
 
 # ==========================================
 # Helper: Get Factory
-# Super Admin: Global access
-# Admin / Analyst: Own company only
 # ==========================================
 
 def get_target_factory(
     factory_id: int,
-    db: Session,
-    current_user: User
+    db: Session
 ):
     query = db.query(Factory).filter(
         Factory.id == factory_id,
         Factory.is_active.is_(True)
     )
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     factory = query.first()
 
@@ -59,8 +54,7 @@ def get_target_factory(
 
 # ==========================================
 # 1. Create Factory
-# Admin: Own company
-# Super Admin: Any existing company
+# Admin / Super Admin: at most MAX_ACTIVE_FACTORIES active
 # ==========================================
 
 @router.post(
@@ -75,41 +69,26 @@ def create_factory(
         require_role("Admin")
     )
 ):
-    super_admin = is_super_admin(
-        current_user,
-        db
-    )
+    # Lock the company row until commit, so two simultaneous requests
+    # cannot both pass the limit check below.
+    get_company(db, lock=True)
 
-    # Determine target company
-    if super_admin:
+    active_factories = db.query(Factory).filter(
+        Factory.is_active.is_(True)
+    ).count()
 
-        if factory_data.company_id is None:
-            raise HTTPException(
-                status_code=422,
-                detail="company_id is required for Super Admin"
-            )
-
-        target_company_id = factory_data.company_id
-
-    else:
-        # Admin cannot choose another company
-        target_company_id = current_user.company_id
-
-    # Verify company exists
-    company = db.query(Company).filter(
-        Company.id == target_company_id
-    ).first()
-
-    if not company:
+    if active_factories >= MAX_ACTIVE_FACTORIES:
         raise HTTPException(
-            status_code=404,
-            detail="Company not found"
+            status_code=409,
+            detail=(
+                f"Factory limit reached: at most {MAX_ACTIVE_FACTORIES} "
+                "active factories are allowed"
+            )
         )
 
     new_factory = Factory(
         name=factory_data.name,
         location=factory_data.location,
-        company_id=target_company_id,
         is_active=True
     )
 
@@ -130,8 +109,7 @@ def create_factory(
 
 # ==========================================
 # 2. Get All Active Factories
-# Admin / Analyst: Own company
-# Super Admin: All companies
+# Admin / Analyst / Super Admin
 # ==========================================
 
 @router.get(
@@ -147,11 +125,6 @@ def get_factories(
     query = db.query(Factory).filter(
         Factory.is_active.is_(True)
     )
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     return query.order_by(Factory.id).all()
 
@@ -173,15 +146,13 @@ def get_factory(
 ):
     return get_target_factory(
         factory_id,
-        db,
-        current_user
+        db
     )
 
 
 # ==========================================
 # 4. Update Factory
-# Admin: Own company
-# Super Admin: All companies
+# Admin / Super Admin
 # ==========================================
 
 @router.put(
@@ -198,8 +169,7 @@ def update_factory(
 ):
     factory = get_target_factory(
         factory_id,
-        db,
-        current_user
+        db
     )
 
     update_data = factory_data.model_dump(
@@ -249,8 +219,7 @@ def update_factory(
 
 # ==========================================
 # 5. Delete Factory (Soft Delete)
-# Admin: Own company
-# Super Admin: All companies
+# Admin / Super Admin
 # ==========================================
 
 @router.delete("/{factory_id}")
@@ -263,8 +232,7 @@ def delete_factory(
 ):
     factory = get_target_factory(
         factory_id,
-        db,
-        current_user
+        db
     )
 
     # Soft delete: preserve historical records

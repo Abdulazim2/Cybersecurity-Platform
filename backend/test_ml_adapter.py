@@ -230,8 +230,7 @@ def _dataset_id(data):
     try:
         return create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         ).id
 
@@ -276,7 +275,6 @@ def test_api_predict_uses_adapter_and_saves(test_environment, monkeypatch):
         saved = db.get(Prediction, body["prediction_id"])
         assert saved.model_name == "Fake IDS"
         assert saved.model_version == "1.2.3"
-        assert saved.company_id == data["company1_id"]
 
     finally:
         db.close()

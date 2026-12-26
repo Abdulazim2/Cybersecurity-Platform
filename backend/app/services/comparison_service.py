@@ -38,7 +38,6 @@ def _rate(part: int, whole: int) -> float | None:
 
 def get_factory_comparison(
     db: Session,
-    company_id: int | None,
     days: int = DEFAULT_DAYS,
     now: datetime | None = None,
 ) -> dict:
@@ -46,7 +45,7 @@ def get_factory_comparison(
     start = now - timedelta(days=days)
     previous_start = start - timedelta(days=days)
 
-    risk = get_risk_overview(db, company_id=company_id, now=now)
+    risk = get_risk_overview(db, now=now)
     risk_by_factory = {item["factory_id"]: item for item in risk["factories"]}
 
     # One daily bucket per UTC day touched by the period.
@@ -58,16 +57,10 @@ def get_factory_comparison(
 
     factories_query = db.query(Factory).filter(Factory.is_active.is_(True))
 
-    if company_id is not None:
-        factories_query = factories_query.filter(
-            Factory.company_id == company_id
-        )
-
     rows = {
         factory.id: {
             "factory_id": factory.id,
             "factory_name": factory.name,
-            "company_id": factory.company_id,
             "risk_score": risk_by_factory.get(factory.id, {}).get("score", 0.0),
             "risk_level": risk_by_factory.get(factory.id, {}).get(
                 "level", "low"
@@ -86,17 +79,11 @@ def get_factory_comparison(
         for factory in factories_query.order_by(Factory.id).all()
     }
 
-    def scoped(query, column):
-        if company_id is not None:
-            query = query.filter(column == company_id)
-        return query
-
     # Analysed predictions in the period, per factory (counted in SQL).
-    totals = scoped(
+    totals = (
         db.query(Prediction.factory_id, func.count(Prediction.id))
         .filter(Prediction.created_at >= start, Prediction.created_at <= now)
-        .group_by(Prediction.factory_id),
-        Prediction.company_id,
+        .group_by(Prediction.factory_id)
     )
 
     for factory_id, count in totals.all():
@@ -104,7 +91,7 @@ def get_factory_comparison(
             rows[factory_id]["predictions"] = count
 
     # Flagged predictions in both periods, minus analyst-dismissed ones.
-    flagged = scoped(
+    flagged = (
         db.query(
             Prediction.factory_id,
             Prediction.prediction_label,
@@ -119,8 +106,7 @@ def get_factory_comparison(
             func.lower(func.trim(Prediction.prediction_label)).in_(
                 sorted(ATTACK_LABELS | SUSPICIOUS_LABELS)
             ),
-        ),
-        Prediction.company_id,
+        )
     )
 
     for factory_id, label, created_at in flagged.all():
@@ -141,11 +127,10 @@ def get_factory_comparison(
             row["previous_attacks" if is_attack else "previous_suspicious"] += 1
 
     # Alerts still waiting for an analyst.
-    open_alerts = scoped(
+    open_alerts = (
         db.query(SecurityAlert.factory_id, func.count(SecurityAlert.id))
         .filter(SecurityAlert.status.notin_(sorted(CLOSED_STATUSES)))
-        .group_by(SecurityAlert.factory_id),
-        SecurityAlert.company_id,
+        .group_by(SecurityAlert.factory_id)
     )
 
     for factory_id, count in open_alerts.all():
@@ -155,7 +140,7 @@ def get_factory_comparison(
     # Alerts closed in the period: the latest closing event of each alert
     # that is still closed, so a reopened alert does not count.
     closed_at = func.max(AlertEvent.created_at)
-    closed = scoped(
+    closed = (
         db.query(
             SecurityAlert.factory_id,
             SecurityAlert.status,
@@ -173,8 +158,7 @@ def get_factory_comparison(
             SecurityAlert.status,
             SecurityAlert.created_at,
         )
-        .having(closed_at >= start, closed_at <= now),
-        SecurityAlert.company_id,
+        .having(closed_at >= start, closed_at <= now)
     )
 
     for factory_id, alert_status, created_at, closed_time in closed.all():

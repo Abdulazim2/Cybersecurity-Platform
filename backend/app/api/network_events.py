@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.dependencies import get_db, require_role, is_super_admin
+from app.core.dependencies import get_db, require_role
 from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
 from app.models.factory import Factory
@@ -20,20 +20,12 @@ router = APIRouter(
 
 def get_target_factory(
     factory_id: int,
-    db: Session,
-    current_user: User
+    db: Session
 ):
     query = db.query(Factory).filter(
         Factory.id == factory_id,
         Factory.is_active.is_(True)
     )
-
-    # Ordinary users can only access factories in their company.
-    # Super Admin can access factories across all companies.
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     factory = query.first()
 
@@ -58,20 +50,13 @@ def create_network_event(
         require_role("Admin", "Security Analyst")
     )
 ):
-    # Verify that the factory exists, is active,
-    # and belongs to the user's company unless the user is Super Admin.
+    # Verify that the factory exists and is active.
     factory = get_target_factory(
         factory_id=event_data.factory_id,
-        db=db,
-        current_user=current_user
+        db=db
     )
 
-    # Always take company_id from the factory itself.
-    # This prevents incorrect company ownership for Super Admin events.
-    new_event = NetworkEvent(
-        **event_data.model_dump(),
-        company_id=factory.company_id
-    )
+    new_event = NetworkEvent(**event_data.model_dump())
 
     try:
         db.add(new_event)
@@ -101,13 +86,6 @@ def get_network_events(
     )
 ):
     query = db.query(NetworkEvent)
-
-    # Super Admin can see events from every company.
-    # Other users are restricted to their own company.
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            NetworkEvent.company_id == current_user.company_id
-        )
 
     # Newest first; the id breaks ties so pages never overlap.
     query = query.order_by(

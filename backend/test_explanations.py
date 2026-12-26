@@ -148,8 +148,7 @@ def test_predictions_api_returns_explanation(test_environment):
 
     try:
         dataset = UploadedDataset(
-            company_id=data["company1_id"],
-            factory_id=data["company1_factory_id"],
+            factory_id=data["factory_id"],
             uploaded_by=data["admin_id"],
             dataset_type="traffic_logs",
             filename="flows.csv",
@@ -163,8 +162,7 @@ def test_predictions_api_returns_explanation(test_environment):
         for raw in ({"Trate": 0.31, "Dport": 0.22}, {"status": "x"}):
             db.add(
                 Prediction(
-                    company_id=data["company1_id"],
-                    factory_id=data["company1_factory_id"],
+                    factory_id=data["factory_id"],
                     uploaded_dataset_id=dataset.id,
                     model_name="Traffic model",
                     prediction_label="attack",
