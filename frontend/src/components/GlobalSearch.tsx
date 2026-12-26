@@ -64,19 +64,19 @@ export default function GlobalSearch({
 
         ...uploadedDatasets
           .filter((item) =>
-            `${item.filename} ${item.dataset_type}`.toLowerCase().includes(searchTerm)
+            `${item.filename} ${item.dataset_type} ${item.factory_name}`.toLowerCase().includes(searchTerm)
           )
           .map((item) => ({
             id: `dataset-${item.dataset_id}`,
             category: 'Dataset',
             title: item.filename,
-            subtitle: `${item.dataset_type} · ${item.records_count} records`,
+            subtitle: `${item.factory_name} · ${item.dataset_type} · ${item.records_count} records`,
             page: 'Datasets',
           })),
 
         ...networkEvents
           .filter((item) =>
-            `${item.source_ip} ${item.destination_ip} ${item.protocol}`
+            `${item.source_ip} ${item.destination_ip} ${item.protocol} ${item.factory_name}`
               .toLowerCase()
               .includes(searchTerm)
           )
@@ -84,13 +84,13 @@ export default function GlobalSearch({
             id: `event-${item.id}`,
             category: 'Network Event',
             title: `${item.source_ip} → ${item.destination_ip}`,
-            subtitle: `${item.protocol} · Event #${item.id}`,
+            subtitle: `${item.factory_name} · ${item.protocol} · Event #${item.id}`,
             page: 'Network Monitoring',
           })),
 
         ...predictions
           .filter((item) =>
-            `${item.model_name} ${item.prediction_label || ''}`
+            `${item.model_name} ${item.prediction_label || ''} ${item.factory_name}`
               .toLowerCase()
               .includes(searchTerm)
           )
@@ -98,7 +98,7 @@ export default function GlobalSearch({
             id: `prediction-${item.id}`,
             category: 'AI Prediction',
             title: item.model_name,
-            subtitle: `${item.prediction_label || 'Unlabeled'} · Dataset #${item.uploaded_dataset_id}`,
+            subtitle: `${item.factory_name} · ${item.prediction_label || 'Unlabeled'} · Dataset #${item.uploaded_dataset_id}`,
             page: 'AI Predictions',
           })),
       ].slice(0, 15)

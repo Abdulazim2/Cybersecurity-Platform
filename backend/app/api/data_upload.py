@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, status, UploadFile
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session, defer, joinedload
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.pseudonymization import get_pseudonymizer
@@ -140,7 +140,8 @@ def get_uploaded_datasets(
     # and columns JSON of every dataset.
     query = db.query(UploadedDataset).options(
         defer(UploadedDataset.records),
-        defer(UploadedDataset.columns)
+        defer(UploadedDataset.columns),
+        joinedload(UploadedDataset.factory)
     ).order_by(
         UploadedDataset.created_at.desc(),
         UploadedDataset.id.desc()
@@ -152,6 +153,7 @@ def get_uploaded_datasets(
         {
             "dataset_id": dataset.id,
             "factory_id": dataset.factory_id,
+            "factory_name": dataset.factory_name,
             "uploaded_by": dataset.uploaded_by,
             "dataset_type": dataset.dataset_type,
             "filename": dataset.filename,
@@ -185,6 +187,7 @@ def get_uploaded_dataset(
     return {
         "dataset_id": dataset.id,
         "factory_id": dataset.factory_id,
+        "factory_name": dataset.factory_name,
         "uploaded_by": dataset.uploaded_by,
         "dataset_type": dataset.dataset_type,
         "filename": dataset.filename,

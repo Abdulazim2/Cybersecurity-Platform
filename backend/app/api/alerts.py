@@ -137,6 +137,8 @@ def list_analyst_feedback(
     return [
         {
             "alert_id": alert.id,
+            "factory_id": alert.factory_id,
+            "factory_name": factory_name,
             "prediction_id": prediction.id,
             "uploaded_dataset_id": prediction.uploaded_dataset_id,
             "record_index": prediction.record_index,
@@ -152,7 +154,7 @@ def list_analyst_feedback(
             "note": alert.status_note,
             "decided_at": alert.updated_at,
         }
-        for alert, _, prediction in paginate(query, pagination, response)
+        for alert, factory_name, prediction in paginate(query, pagination, response)
     ]
 
 

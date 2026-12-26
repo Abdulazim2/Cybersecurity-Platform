@@ -1,7 +1,7 @@
 
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status, Header
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.dependencies import (
     get_db,
@@ -524,7 +524,9 @@ def list_sensors(
         Factory.id == FactorySensor.factory_id
     )
 
-    sensors_query = sensors_query.order_by(
+    sensors_query = sensors_query.options(
+        joinedload(FactorySensor.factory)
+    ).order_by(
         FactorySensor.created_at.desc()
     )
 
@@ -562,6 +564,7 @@ def list_sensors(
                 id=sensor.id,
                 name=sensor.name,
                 factory_id=sensor.factory_id,
+                factory_name=sensor.factory_name,
                 is_active=sensor.is_active,
                 last_seen=sensor.last_seen,
                 created_at=sensor.created_at,
@@ -633,6 +636,7 @@ def get_sensor_details(
         id=sensor.id,
         name=sensor.name,
         factory_id=sensor.factory_id,
+        factory_name=sensor.factory_name,
         is_active=sensor.is_active,
         last_seen=sensor.last_seen,
         created_at=sensor.created_at,
@@ -713,6 +717,7 @@ def update_sensor_status(
         id=sensor.id,
         name=sensor.name,
         factory_id=sensor.factory_id,
+        factory_name=sensor.factory_name,
         is_active=sensor.is_active,
         last_seen=sensor.last_seen,
         created_at=sensor.created_at,

@@ -50,6 +50,7 @@ class NetworkEventCreate(BaseModel):
 class NetworkEventResponse(BaseModel):
     id: int
     factory_id: int
+    factory_name: str
 
     source_ip: str
     destination_ip: str

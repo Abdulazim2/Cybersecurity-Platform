@@ -58,6 +58,8 @@ class AlertFeedback(BaseModel):
     """One analyst verdict, for threshold tuning and model retraining."""
 
     alert_id: int
+    factory_id: int
+    factory_name: str
     prediction_id: int
     uploaded_dataset_id: int
     record_index: int | None

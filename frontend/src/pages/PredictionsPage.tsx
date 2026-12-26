@@ -6,6 +6,7 @@ import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
 import type { Prediction } from '../types'
 import ExplanationChart from '../components/ExplanationChart'
+import FactoryChip from '../components/FactoryChip'
 import RiskBadge from '../components/RiskBadge'
 import { threatClassStyles } from '../utils/risk'
 
@@ -144,6 +145,7 @@ export default function PredictionsPage({
                 <thead>
                   <tr className="border-b border-[#E5E9ED] bg-[#F8FAFB] text-xs text-[#82909C]">
                     <th className="px-5 py-3">Date</th>
+                    <th className="px-5 py-3">Factory</th>
                     <th className="px-5 py-3">Model</th>
                     <th className="px-5 py-3">Prediction</th>
                     <th className="px-5 py-3">Confidence Score</th>
@@ -161,6 +163,13 @@ export default function PredictionsPage({
                     >
                       <td className="whitespace-nowrap px-5 py-4 text-xs text-[#53616E]">
                         {new Date(prediction.created_at).toLocaleString()}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <FactoryChip
+                          name={prediction.factory_name}
+                          id={prediction.factory_id}
+                        />
                       </td>
 
                       <td className="px-5 py-4 text-xs font-medium text-[#263746]">
@@ -249,9 +258,9 @@ export default function PredictionsPage({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
             <div>
-              <p className="text-xs text-[#82909C]">Factory ID</p>
+              <p className="text-xs text-[#82909C]">Factory</p>
               <p className="mt-1 text-sm text-[#263746]">
-                {selectedPrediction.factory_id}
+                {selectedPrediction.factory_name}
               </p>
             </div>
 

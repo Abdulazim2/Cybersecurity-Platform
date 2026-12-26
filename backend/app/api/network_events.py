@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.dependencies import get_db, require_role
@@ -85,7 +85,9 @@ def get_network_events(
         require_role("Admin", "Security Analyst")
     )
 ):
-    query = db.query(NetworkEvent)
+    query = db.query(NetworkEvent).options(
+        joinedload(NetworkEvent.factory)
+    )
 
     # Newest first; the id breaks ties so pages never overlap.
     query = query.order_by(

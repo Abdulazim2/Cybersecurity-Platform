@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
-import { MAX_ACTIVE_FACTORIES } from '../constants'
 import api from '../services/api'
 import type { CurrentUser, FactoryItem } from '../types'
 import FactoryComparisonPanel from '../components/FactoryComparisonPanel'
@@ -26,8 +25,6 @@ export default function FactoriesPage({
   const [factorySaving, setFactorySaving] = useState(false)
   const [factoryError, setFactoryError] = useState('')
   const [factoryMessage, setFactoryMessage] = useState('')
-
-  const factoryLimitReached = factories.length >= MAX_ACTIVE_FACTORIES
 
   // Refresh factories from backend
   const loadFactories = async () => {
@@ -151,13 +148,7 @@ export default function FactoriesPage({
           currentUser?.role_name === 'Super Admin') && (
           <button
             onClick={openFactoryForm}
-            disabled={factoryLimitReached}
-            title={
-              factoryLimitReached
-                ? `Limit of ${MAX_ACTIVE_FACTORIES} active factories reached`
-                : undefined
-            }
-            className="rounded-md bg-[#24485F] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#19394E] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-md bg-[#24485F] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#19394E]"
           >
             + Add Factory
           </button>
@@ -170,7 +161,7 @@ export default function FactoriesPage({
             Active Factories
           </p>
           <p className="mt-3 text-3xl font-semibold">
-            {factories.length} / {MAX_ACTIVE_FACTORIES}
+            {factories.length}
           </p>
         </div>
 

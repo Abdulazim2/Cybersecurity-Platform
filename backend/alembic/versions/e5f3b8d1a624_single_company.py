@@ -5,9 +5,9 @@ IP address and username, so renumbering it would break matching with stored
 data.
 
 The migration stops before making any change when the database holds more
-than one company or more than three active factories; those must be resolved
-first. With one company, every company_id holds the same value, so dropping
-the columns loses nothing: downgrade() restores them from the company row.
+than one company; that must be resolved first. With one company, every
+company_id holds the same value, so dropping the columns loses nothing:
+downgrade() restores them from the company row.
 
 Revision ID: e5f3b8d1a624
 Revises: d4e2a7c9f513
@@ -24,8 +24,6 @@ revision: str = 'e5f3b8d1a624'
 down_revision: Union[str, None] = 'd4e2a7c9f513'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
-
-MAX_ACTIVE_FACTORIES = 3
 
 # table -> whether company_id is indexed
 TABLES = {
@@ -49,15 +47,6 @@ def check_existing_data(connection) -> None:
             f'Found {len(companies)} companies: {listing}. '
             'Keep one company before running this migration. '
             'Nothing was changed.')
-
-    active = connection.execute(
-        sa.text('SELECT count(*) FROM factories WHERE is_active')).scalar()
-
-    if active > MAX_ACTIVE_FACTORIES:
-        raise RuntimeError(
-            f'Found {active} active factories; at most '
-            f'{MAX_ACTIVE_FACTORIES} are allowed. Deactivate the others '
-            'before running this migration. Nothing was changed.')
 
 
 def upgrade() -> None:

@@ -13,6 +13,7 @@ import {
   Server,
 } from 'lucide-react'
 
+import FactoryChip from '../components/FactoryChip'
 import { datasetTypeLabels } from '../constants'
 import api from '../services/api'
 import type {
@@ -302,7 +303,9 @@ export default function ConnectionsPage({ factories, canManage }: ConnectionsPag
   }, [canManage, load, setupToken])
 
   const factoryName = (id: number) =>
-    factories.find((factory) => factory.id === id)?.name ?? `Factory #${id}`
+    factories.find((factory) => factory.id === id)?.name ??
+    list.find((connection) => connection.factory_id === id)?.factory_name ??
+    `Factory #${id}`
 
   const create = async () => {
     setSaving(true)
@@ -501,7 +504,7 @@ export default function ConnectionsPage({ factories, canManage }: ConnectionsPag
                   return (
                     <tr key={connection.id} className="border-b border-[#F0F2F4] last:border-0">
                       <td className="px-5 py-3 font-medium text-[#263746]">{connection.name}</td>
-                      <td className="px-3 py-3 text-[#53616E]">{factoryName(connection.factory_id)}</td>
+                      <td className="px-3 py-3"><FactoryChip name={connection.factory_name} id={connection.factory_id} /></td>
                       <td className="px-3 py-3 text-[#53616E]">
                         {datasetTypeLabels[connection.data_type] ?? connection.data_type}
                       </td>

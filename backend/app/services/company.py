@@ -19,13 +19,8 @@ class CompanySetupError(RuntimeError):
     """The database does not hold exactly one company."""
 
 
-def get_company(db: Session, lock: bool = False) -> Company:
-    query = db.query(Company).order_by(Company.id)
-
-    if lock:
-        query = query.with_for_update()
-
-    companies = query.limit(2).all()
+def get_company(db: Session) -> Company:
+    companies = db.query(Company).order_by(Company.id).limit(2).all()
 
     if len(companies) != 1:
         raise CompanySetupError(

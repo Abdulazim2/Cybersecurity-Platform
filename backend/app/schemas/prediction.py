@@ -53,6 +53,7 @@ class PredictionResponse(BaseModel):
     id: int
 
     factory_id: int
+    factory_name: str
     uploaded_dataset_id: int
 
     record_index: int | None

@@ -16,7 +16,7 @@ The **AI-Based Industrial Cybersecurity Monitoring Platform** is a centralized s
 
 The platform aims to leverage Artificial Intelligence and Machine Learning to analyze industrial security data, identify suspicious activities, and help security teams monitor and respond to potential cyber incidents.
 
-It serves one company with up to three active factories through centralized monitoring, role-based access control, security analytics, and explainable AI-based predictions.
+It serves one company and any number of factories through centralized monitoring, role-based access control, security analytics, and explainable AI-based predictions.
 
 ## Key Objectives
 
@@ -32,7 +32,7 @@ It serves one company with up to three active factories through centralized moni
 - Secure authentication using JWT (Argon2 password hashing).
 - Login brute-force protection and automatic sign-out on expired sessions.
 - Role-Based Access Control (RBAC): Super Admin, Admin and Security Analyst.
-- Factory management, limited to three active factories.
+- Factory management, with no limit on the number of factories.
 - Security dataset uploading and validation.
 - CSV and JSON data ingestion.
 - Network event monitoring.

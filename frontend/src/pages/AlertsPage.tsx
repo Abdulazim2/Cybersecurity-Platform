@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Download, ShieldAlert } from 'lucide-react'
 
 import ExplanationChart from '../components/ExplanationChart'
+import FactoryChip from '../components/FactoryChip'
 import RiskBadge from '../components/RiskBadge'
 import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
@@ -157,9 +158,10 @@ export default function AlertsPage() {
       })
 
       downloadCsv(`analyst-feedback-${new Date().toISOString().slice(0, 10)}.csv`, [
-        ['Alert', 'Prediction', 'Dataset', 'Record', 'Model', 'Version', 'Label', 'Confidence', 'Verdict', 'Note', 'Decided at'],
+        ['Alert', 'Factory', 'Prediction', 'Dataset', 'Record', 'Model', 'Version', 'Label', 'Confidence', 'Verdict', 'Note', 'Decided at'],
         ...response.data.map((item) => [
           item.alert_id,
+          item.factory_name,
           item.prediction_id,
           item.uploaded_dataset_id,
           item.record_index ?? '',
@@ -279,7 +281,7 @@ export default function AlertsPage() {
                         {alert.severity}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-sm font-medium text-[#263746]">{alert.factory_name}</td>
+                    <td className="px-5 py-3.5"><FactoryChip name={alert.factory_name} id={alert.factory_id} /></td>
                     <td className="px-5 py-3.5 text-xs text-[#53616E]">
                       <span className="font-medium text-[#263746]">{alert.prediction_label}</span>
                       <p className="mt-0.5 text-[#89949E]">{alert.model_name}</p>
@@ -320,8 +322,9 @@ export default function AlertsPage() {
                   {selected.severity}
                 </span>
                 <h2 className="text-base font-semibold text-[#263746]">
-                  Alert #{selected.id} · {selected.factory_name}
+                  Alert #{selected.id}
                 </h2>
+                <FactoryChip name={selected.factory_name} id={selected.factory_id} />
                 <StatusBadge status={selected.status} />
               </div>
               <p className="mt-1 text-xs text-[#82909C]">

@@ -38,8 +38,5 @@ export const hoursByRange: Record<TimeRange, number> = {
   all: 0,
 }
 
-// The backend rejects a fourth active factory (MAX_ACTIVE_FACTORIES).
-export const MAX_ACTIVE_FACTORIES = 3
-
 // Background refresh interval for live dashboard data.
 export const REFRESH_INTERVAL_MS = 30000

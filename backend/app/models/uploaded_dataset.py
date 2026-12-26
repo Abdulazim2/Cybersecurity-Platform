@@ -2,9 +2,10 @@ from sqlalchemy import Boolean, Column, Integer, String, ForeignKey, DateTime, J
 from sqlalchemy.sql import false, func
 
 from app.database.connection import Base
+from app.models.factory import FactoryNameMixin
 
 
-class UploadedDataset(Base):
+class UploadedDataset(FactoryNameMixin, Base):
     __tablename__ = "uploaded_datasets"
 
     id = Column(Integer, primary_key=True, index=True)

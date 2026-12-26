@@ -11,9 +11,10 @@ from sqlalchemy import (
 from sqlalchemy.sql import func
 
 from app.database.connection import Base
+from app.models.factory import FactoryNameMixin
 
 
-class FactorySensor(Base):
+class FactorySensor(FactoryNameMixin, Base):
     __tablename__ = "factory_sensors"
 
     id = Column(
