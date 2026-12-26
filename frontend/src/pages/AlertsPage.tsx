@@ -350,7 +350,10 @@ export default function AlertsPage() {
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
             <div className="xl:col-span-3">
-              <h3 className="mb-2 text-sm font-semibold text-[#263746]">Why the model raised this alert</h3>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-[#263746]">Why the model raised this alert</h3>
+                <FactoryChip name={selected.factory_name} id={selected.factory_id} />
+              </div>
               {selected.prediction.explanation ? (
                 <ExplanationChart
                   explanation={selected.prediction.explanation}
