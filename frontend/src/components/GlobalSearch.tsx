@@ -58,7 +58,7 @@ export default function GlobalSearch({
             id: `factory-${item.id}`,
             category: 'Factory',
             title: item.name,
-            subtitle: item.location || `Company #${item.company_id}`,
+            subtitle: item.location || 'Factory',
             page: 'Factories',
           })),
 

@@ -10,7 +10,6 @@ RiskLevel = Literal["low", "medium", "high", "critical"]
 class FactoryRisk(BaseModel):
     factory_id: int
     factory_name: str
-    company_id: int
     score: float
     level: RiskLevel
     attacks: int
@@ -20,7 +19,7 @@ class FactoryRisk(BaseModel):
     by_data_type: dict[str, float]
 
 
-class CompanyRisk(BaseModel):
+class OverallRisk(BaseModel):
     score: float
     level: RiskLevel
     factories: int
@@ -33,7 +32,7 @@ class RiskOverviewResponse(BaseModel):
     generated_at: datetime
     window_hours: int
     half_life_hours: float
-    company: CompanyRisk
+    overall: OverallRisk
     factories: list[FactoryRisk]
 
 
@@ -46,7 +45,6 @@ class DailyDetections(BaseModel):
 class FactoryComparison(BaseModel):
     factory_id: int
     factory_name: str
-    company_id: int
     risk_score: float
     risk_level: RiskLevel
     # Analysed predictions in the period, and the share flagged.

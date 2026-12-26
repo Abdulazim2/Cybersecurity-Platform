@@ -9,7 +9,8 @@ replaced by a keyed hash (HMAC-SHA256) token:
 
 - The same value in the same company always gets the same token, so
   analysts and models can still correlate events ("this host again").
-- Tokens differ between companies, so data cannot be linked across them.
+- The company's database id is part of every token. Never renumber the
+  company: tokens already stored would stop matching new ones.
 - Without the key, tokens cannot be reversed or recomputed. An admin who
   knows a real value can compute its token (lookup endpoint) to search for
   it, which supports incident response without storing the real value.
@@ -23,7 +24,10 @@ import hmac
 import ipaddress
 import re
 
+from sqlalchemy.orm import Session
+
 from app.core import config
+from app.services.company import get_company
 
 
 TOKEN_HEX_LENGTH = 12  # 48 bits: collisions are negligible per company
@@ -102,10 +106,10 @@ class Pseudonymizer:
         return result
 
 
-def get_pseudonymizer(company_id: int) -> Pseudonymizer | None:
+def get_pseudonymizer(db: Session) -> Pseudonymizer | None:
     """The company's pseudonymizer, or None when no key is configured."""
 
     if config.PSEUDONYMIZATION_KEY is None:
         return None
 
-    return Pseudonymizer(config.PSEUDONYMIZATION_KEY, company_id)
+    return Pseudonymizer(config.PSEUDONYMIZATION_KEY, get_company(db).id)

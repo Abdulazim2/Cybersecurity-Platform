@@ -24,12 +24,21 @@ ALEMBIC_DATABASE_URL = (
 )
 
 
+# Created by migration e5f3b8d1a624 only; it is not part of the models.
+MIGRATION_ONLY_INDEXES = {"uq_companies_single_row"}
+
+
+def include_object(obj, name, type_, reflected, compare_to):
+    return not (type_ == "index" and name in MIGRATION_ONLY_INDEXES)
+
+
 def run_migrations_offline() -> None:
     """Run migrations without creating a database connection."""
 
     context.configure(
         url=ALEMBIC_DATABASE_URL,
         target_metadata=target_metadata,
+        include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
@@ -58,6 +67,7 @@ def run_migrations_online() -> None:
             context.configure(
                 connection=connection,
                 target_metadata=target_metadata,
+                include_object=include_object,
                 compare_type=True,
             )
 

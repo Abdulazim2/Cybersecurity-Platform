@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, get_current_user, is_super_admin
+from app.core.dependencies import get_db, get_current_user
 from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
 from app.models.notification import Notification, NotificationRead
@@ -14,12 +14,6 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 def get_visible_notifications_query(db, current_user):
     query = db.query(Notification)
-
-    # Super Admin can see notifications from all companies.
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Notification.company_id == current_user.company_id
-        )
 
     # Every user can only see notifications created
     # on or after their account creation date.
@@ -71,7 +65,6 @@ def get_notifications(
     for notification in results:
         item = NotificationResponse(
             id=notification.id,
-            company_id=notification.company_id,
             prediction_id=notification.prediction_id,
             title=notification.title,
             message=notification.message,

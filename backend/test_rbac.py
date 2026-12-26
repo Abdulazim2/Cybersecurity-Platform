@@ -62,11 +62,10 @@ def test_environment():
 
     db = TestingSessionLocal()
 
-    # Create two companies
-    company1 = Company(name="Test Company One")
-    company2 = Company(name="Test Company Two")
+    # The platform serves one company
+    company = Company(name="Test Company")
 
-    db.add_all([company1, company2])
+    db.add(company)
     db.flush()
 
     # Create roles
@@ -86,7 +85,6 @@ def test_environment():
         username="test_admin",
         email="admin@example.com",
         hashed_password=hash_password("TestPassword123!"),
-        company_id=company1.id,
         role_id=admin_role.id,
         is_active=True
     )
@@ -95,16 +93,14 @@ def test_environment():
         username="test_analyst",
         email="analyst@example.com",
         hashed_password=hash_password("TestPassword123!"),
-        company_id=company1.id,
         role_id=analyst_role.id,
         is_active=True
     )
 
-    foreign_user = User(
-        username="foreign_user",
-        email="foreign@example.com",
+    second_analyst = User(
+        username="second_analyst",
+        email="second_analyst@example.com",
         hashed_password=hash_password("TestPassword123!"),
-        company_id=company2.id,
         role_id=analyst_role.id,
         is_active=True
     )
@@ -113,7 +109,6 @@ def test_environment():
         username="test_super_admin",
         email="superadmin@example.com",
         hashed_password=hash_password("TestPassword123!"),
-        company_id=company2.id,
         role_id=super_admin_role.id,
         is_active=True
     )
@@ -121,24 +116,22 @@ def test_environment():
     db.add_all([
         admin,
         analyst,
-        foreign_user,
+        second_analyst,
         super_admin
     ])
     db.flush()
 
-    company1_factory = Factory(
-        name="Company One Factory",
+    first_factory = Factory(
+        name="First Factory",
         location="Cairo",
-        company_id=company1.id
     )
 
-    company2_factory = Factory(
-        name="Company Two Factory",
+    second_factory = Factory(
+        name="Second Factory",
         location="Alexandria",
-        company_id=company2.id
     )
 
-    db.add_all([company1_factory, company2_factory])
+    db.add_all([first_factory, second_factory])
     db.commit()
 
     data = {
@@ -146,11 +139,10 @@ def test_environment():
         "super_admin_id": super_admin.id,
         "super_admin_role_id": super_admin_role.id,
         "analyst_id": analyst.id,
-        "foreign_user_id": foreign_user.id,
-        "company1_id": company1.id,
-        "company2_id": company2.id,
-        "company1_factory_id": company1_factory.id,
-        "company2_factory_id": company2_factory.id,
+        "second_analyst_id": second_analyst.id,
+        "company_id": company.id,
+        "factory_id": first_factory.id,
+        "second_factory_id": second_factory.id,
         "admin_role_id": admin_role.id,
         "analyst_role_id": analyst_role.id
     }
@@ -205,7 +197,7 @@ def test_users_reject_unauthenticated_request(test_environment):
     assert response.status_code == 401
 
 
-# Test 2: Admin can list users in own company
+# Test 2: Admin can list users
 def test_admin_can_list_company_users(test_environment):
     client, data = test_environment
 
@@ -215,10 +207,10 @@ def test_admin_can_list_company_users(test_environment):
     )
 
     assert response.status_code == 200
-    assert len(response.json()) == 2
+    assert len(response.json()) == 4
 
 
-# Test 3: Analyst can list users in own company
+# Test 3: Analyst can list users
 def test_analyst_can_list_company_users(test_environment):
     client, data = test_environment
 
@@ -228,7 +220,7 @@ def test_analyst_can_list_company_users(test_environment):
     )
 
     assert response.status_code == 200
-    assert len(response.json()) == 2
+    assert len(response.json()) == 4
 
 
 # Test 4: Analyst cannot update users
@@ -267,7 +259,6 @@ def test_analyst_cannot_register_users(test_environment):
             "username": "new_user",
             "email": "new@example.com",
             "password": "TestPassword123!",
-            "company_id": data["company1_id"],
             "role_id": data["analyst_role_id"]
         }
     )
@@ -275,20 +266,8 @@ def test_analyst_cannot_register_users(test_environment):
     assert response.status_code == 403
 
 
-# Test 7: User cannot access another company's user
-def test_cross_company_access_is_rejected(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        f"/users/{data['foreign_user_id']}",
-        headers=make_headers(data["analyst_id"])
-    )
-
-    assert response.status_code == 404
-
-
-# Test 8: Admin registration uses admin's company
-def test_admin_registration_uses_own_company(test_environment):
+# Test 8: Admin can register an analyst
+def test_admin_can_register_analyst(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -298,13 +277,11 @@ def test_admin_registration_uses_own_company(test_environment):
             "username": "new_company_user",
             "email": "new_company_user@example.com",
             "password": "TestPassword123!",
-            "company_id": data["company2_id"],
             "role_id": data["analyst_role_id"]
         }
     )
 
     assert response.status_code == 201
-    assert response.json()["company_id"] == data["company1_id"]
 
 
 # Test 9: Admin role cannot be assigned through registration
@@ -318,7 +295,6 @@ def test_admin_role_assignment_is_rejected(test_environment):
             "username": "another_admin",
             "email": "another_admin@example.com",
             "password": "TestPassword123!",
-            "company_id": data["company1_id"],
             "role_id": data["admin_role_id"]
         }
     )
@@ -355,14 +331,13 @@ def test_last_admin_cannot_be_deactivated(test_environment):
 def test_admin_cannot_deactivate_own_account(test_environment):
     client, data = test_environment
 
-    # Add a second active Admin in the same company
+    # Add a second active Admin in the platform
     db = TestingSessionLocal()
 
     second_admin = User(
         username="second_admin",
         email="second_admin@example.com",
         hashed_password=hash_password("TestPassword123!"),
-        company_id=data["company1_id"],
         role_id=data["admin_role_id"],
         is_active=True
     )
@@ -380,8 +355,8 @@ def test_admin_cannot_deactivate_own_account(test_environment):
     assert response.status_code == 403
 
 
-# Test 13: Admin can list only factories in own company
-def test_admin_can_list_only_company_factories(test_environment):
+# Test 13: Admin can list factories
+def test_admin_can_list_factories(test_environment):
     client, data = test_environment
 
     response = client.get(
@@ -393,12 +368,12 @@ def test_admin_can_list_only_company_factories(test_environment):
 
     factory_ids = [factory["id"] for factory in response.json()]
 
-    assert data["company1_factory_id"] in factory_ids
-    assert data["company2_factory_id"] not in factory_ids
+    assert data["factory_id"] in factory_ids
+    assert data["second_factory_id"] in factory_ids
 
 
-# Test 14: Analyst can list only factories in own company
-def test_analyst_can_list_only_company_factories(test_environment):
+# Test 14: Analyst can list factories
+def test_analyst_can_list_factories(test_environment):
     client, data = test_environment
 
     response = client.get(
@@ -410,32 +385,8 @@ def test_analyst_can_list_only_company_factories(test_environment):
 
     factory_ids = [factory["id"] for factory in response.json()]
 
-    assert data["company1_factory_id"] in factory_ids
-    assert data["company2_factory_id"] not in factory_ids
-
-
-# Test 15: Admin cannot access another company's factory
-def test_admin_cannot_access_foreign_factory(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        f"/factories/{data['company2_factory_id']}",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 404
-
-
-# Test 16: Analyst cannot access another company's factory
-def test_analyst_cannot_access_foreign_factory(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        f"/factories/{data['company2_factory_id']}",
-        headers=make_headers(data["analyst_id"])
-    )
-
-    assert response.status_code == 404
+    assert data["factory_id"] in factory_ids
+    assert data["second_factory_id"] in factory_ids
 
 
 # Test 17: Analyst cannot create a factory
@@ -459,7 +410,7 @@ def test_analyst_cannot_update_factory(test_environment):
     client, data = test_environment
 
     response = client.put(
-        f"/factories/{data['company1_factory_id']}",
+        f"/factories/{data['factory_id']}",
         headers=make_headers(data["analyst_id"]),
         json={"name": "Unauthorized Update"}
     )
@@ -472,40 +423,15 @@ def test_analyst_cannot_delete_factory(test_environment):
     client, data = test_environment
 
     response = client.delete(
-        f"/factories/{data['company1_factory_id']}",
+        f"/factories/{data['factory_id']}",
         headers=make_headers(data["analyst_id"])
     )
 
     assert response.status_code == 403
 
 
-# Test 20: Admin cannot update another company's factory
-def test_admin_cannot_update_foreign_factory(test_environment):
-    client, data = test_environment
-
-    response = client.put(
-        f"/factories/{data['company2_factory_id']}",
-        headers=make_headers(data["admin_id"]),
-        json={"name": "Unauthorized Update"}
-    )
-
-    assert response.status_code == 404
-
-
-# Test 21: Admin cannot delete another company's factory
-def test_admin_cannot_delete_foreign_factory(test_environment):
-    client, data = test_environment
-
-    response = client.delete(
-        f"/factories/{data['company2_factory_id']}",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 404
-
-
-# Test 22: Admin can create a factory in own company
-def test_admin_can_create_factory_in_own_company(test_environment):
+# Test 22: Admin can create a factory
+def test_admin_can_create_factory(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -518,7 +444,6 @@ def test_admin_can_create_factory_in_own_company(test_environment):
     )
 
     assert response.status_code == 201
-    assert response.json()["company_id"] == data["company1_id"]
 
 
 # Test 23: Soft delete preserves historical factory data
@@ -528,12 +453,10 @@ def test_admin_soft_delete_factory_preserves_history(test_environment):
     # Create historical records in the temporary test database
     db = TestingSessionLocal()
 
-    factory_id = data["company1_factory_id"]
-    company_id = data["company1_id"]
+    factory_id = data["factory_id"]
     user_id = data["admin_id"]
 
     dataset = UploadedDataset(
-        company_id=company_id,
         factory_id=factory_id,
         uploaded_by=user_id,
         dataset_type="system_logs",
@@ -549,7 +472,6 @@ def test_admin_soft_delete_factory_preserves_history(test_environment):
     dataset_id = dataset.id
 
     network_event = NetworkEvent(
-        company_id=company_id,
         factory_id=factory_id,
         source_ip="192.168.1.10",
         destination_ip="192.168.1.20",
@@ -559,7 +481,6 @@ def test_admin_soft_delete_factory_preserves_history(test_environment):
     )
 
     prediction = Prediction(
-        company_id=company_id,
         factory_id=factory_id,
         uploaded_dataset_id=dataset_id,
         model_name="Test Model",
@@ -642,8 +563,8 @@ def test_admin_soft_delete_factory_preserves_history(test_environment):
 # Super Admin Tests
 # ==========================================
 
-# Test 24: Super Admin can list users from all companies
-def test_super_admin_can_list_all_companies_users(test_environment):
+# Test 24: Super Admin can list users
+def test_super_admin_can_list_users(test_environment):
     client, data = test_environment
 
     response = client.get(
@@ -655,8 +576,8 @@ def test_super_admin_can_list_all_companies_users(test_environment):
     assert len(response.json()) == 4
 
 
-# Test 25: Super Admin can access users in another company
-def test_super_admin_can_get_user_from_another_company(test_environment):
+# Test 25: Super Admin can access users
+def test_super_admin_can_get_user(test_environment):
     client, data = test_environment
 
     response = client.get(
@@ -666,11 +587,10 @@ def test_super_admin_can_get_user_from_another_company(test_environment):
 
     assert response.status_code == 200
     assert response.json()["id"] == data["admin_id"]
-    assert response.json()["company_id"] == data["company1_id"]
 
 
-# Test 26: Super Admin can update users in another company
-def test_super_admin_can_update_user_in_another_company(test_environment):
+# Test 26: Super Admin can update users
+def test_super_admin_can_update_user(test_environment):
     client, data = test_environment
 
     response = client.put(
@@ -683,8 +603,8 @@ def test_super_admin_can_update_user_in_another_company(test_environment):
     assert response.json()["username"] == "updated_global_admin"
 
 
-# Test 27: Super Admin can register users in another company
-def test_super_admin_can_register_user_in_another_company(test_environment):
+# Test 27: Super Admin can register users
+def test_super_admin_can_register_user(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -694,13 +614,11 @@ def test_super_admin_can_register_user_in_another_company(test_environment):
             "username": "global_test_user",
             "email": "globaluser@example.com",
             "password": "TestPassword123!",
-            "company_id": data["company1_id"],
             "role_id": data["analyst_role_id"]
         }
     )
 
     assert response.status_code == 201
-    assert response.json()["company_id"] == data["company1_id"]
     assert response.json()["username"] == "global_test_user"
 
 
@@ -715,7 +633,6 @@ def test_admin_cannot_create_super_admin(test_environment):
             "username": "unauthorized_super",
             "email": "unauthorized_super@example.com",
             "password": "TestPassword123!",
-            "company_id": data["company2_id"],
             "role_id": data["super_admin_role_id"]
         }
     )
@@ -724,17 +641,16 @@ def test_admin_cannot_create_super_admin(test_environment):
 
 
 # Test 29: Ordinary Admin cannot update or deactivate a Super Admin
-def test_admin_cannot_manage_super_admin_in_own_company(test_environment):
+def test_admin_cannot_manage_super_admin(test_environment):
     client, data = test_environment
 
-    # Create a Super Admin inside company one for this test
+    # Create a Super Admin for this test
     db = TestingSessionLocal()
 
     local_super_admin = User(
         username="local_super_admin",
         email="local_super_admin@example.com",
         hashed_password=hash_password("TestPassword123!"),
-        company_id=data["company1_id"],
         role_id=data["super_admin_role_id"],
         is_active=True
     )
@@ -792,8 +708,8 @@ def test_last_super_admin_cannot_be_demoted(test_environment):
 # Super Admin Factory Tests
 # ==========================================
 
-# Test 32: Super Admin can list factories from all companies
-def test_super_admin_can_list_all_company_factories(test_environment):
+# Test 32: Super Admin can list factories
+def test_super_admin_can_list_factories(test_environment):
     client, data = test_environment
 
     response = client.get(
@@ -805,25 +721,24 @@ def test_super_admin_can_list_all_company_factories(test_environment):
 
     factory_ids = [factory["id"] for factory in response.json()]
 
-    assert data["company1_factory_id"] in factory_ids
-    assert data["company2_factory_id"] in factory_ids
+    assert data["factory_id"] in factory_ids
+    assert data["second_factory_id"] in factory_ids
 
 
-# Test 33: Super Admin can access a factory from another company
-def test_super_admin_can_access_foreign_factory(test_environment):
+# Test 33: Super Admin can access a factory
+def test_super_admin_can_access_factory(test_environment):
     client, data = test_environment
 
     response = client.get(
-        f"/factories/{data['company1_factory_id']}",
+        f"/factories/{data['factory_id']}",
         headers=make_headers(data["super_admin_id"])
     )
 
     assert response.status_code == 200
-    assert response.json()["company_id"] == data["company1_id"]
 
 
-# Test 34: Super Admin can create a factory for another company
-def test_super_admin_can_create_factory_for_another_company(test_environment):
+# Test 34: Super Admin can create factories
+def test_super_admin_can_create_factory(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -831,18 +746,16 @@ def test_super_admin_can_create_factory_for_another_company(test_environment):
         headers=make_headers(data["super_admin_id"]),
         json={
             "name": "Super Admin New Factory",
-            "location": "Giza",
-            "company_id": data["company1_id"]
+            "location": "Giza"
         }
     )
 
     assert response.status_code == 201
-    assert response.json()["company_id"] == data["company1_id"]
     assert response.json()["name"] == "Super Admin New Factory"
 
 
-# Test 35: Super Admin cannot create a factory for a nonexistent company
-def test_super_admin_cannot_create_factory_for_nonexistent_company(test_environment):
+# Test 35: Super Admin cannot choose a company for a factory
+def test_super_admin_cannot_choose_factory_company(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -851,15 +764,15 @@ def test_super_admin_cannot_create_factory_for_nonexistent_company(test_environm
         json={
             "name": "Invalid Company Factory",
             "location": "Cairo",
-            "company_id": 999999
+            "company_id": data["company_id"]
         }
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 422
 
 
 # Test 36: Admin cannot override company_id when creating a factory
-def test_admin_cannot_create_factory_in_another_company(test_environment):
+def test_admin_cannot_choose_factory_company(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -868,20 +781,19 @@ def test_admin_cannot_create_factory_in_another_company(test_environment):
         json={
             "name": "Admin Attempted Foreign Factory",
             "location": "Alexandria",
-            "company_id": data["company2_id"]
+            "company_id": data["company_id"]
         }
     )
 
-    assert response.status_code == 201
-    assert response.json()["company_id"] == data["company1_id"]
+    assert response.status_code == 422
 
 
-# Test 37: Super Admin can update a factory in another company
-def test_super_admin_can_update_foreign_factory(test_environment):
+# Test 37: Super Admin can update a factory
+def test_super_admin_can_update_factory(test_environment):
     client, data = test_environment
 
     response = client.put(
-        f"/factories/{data['company1_factory_id']}",
+        f"/factories/{data['factory_id']}",
         headers=make_headers(data["super_admin_id"]),
         json={
             "name": "Updated By Super Admin",
@@ -891,14 +803,13 @@ def test_super_admin_can_update_foreign_factory(test_environment):
 
     assert response.status_code == 200
     assert response.json()["name"] == "Updated By Super Admin"
-    assert response.json()["company_id"] == data["company1_id"]
 
 
-# Test 38: Super Admin can soft delete a factory in another company
-def test_super_admin_can_soft_delete_foreign_factory(test_environment):
+# Test 38: Super Admin can soft delete a factory
+def test_super_admin_can_soft_delete_factory(test_environment):
     client, data = test_environment
 
-    factory_id = data["company1_factory_id"]
+    factory_id = data["factory_id"]
 
     response = client.delete(
         f"/factories/{factory_id}",
@@ -918,7 +829,6 @@ def test_super_admin_can_soft_delete_foreign_factory(test_environment):
 
         assert factory is not None
         assert factory.is_active is False
-        assert factory.company_id == data["company1_id"]
 
     finally:
         db.close()
@@ -929,9 +839,8 @@ def test_super_admin_can_soft_delete_foreign_factory(test_environment):
 # Data Upload RBAC Tests
 # ==========================================
 
-def create_test_dataset(db, company_id, factory_id, uploaded_by, filename):
+def create_test_dataset(db, factory_id, uploaded_by, filename):
     dataset = UploadedDataset(
-        company_id=company_id,
         factory_id=factory_id,
         uploaded_by=uploaded_by,
         dataset_type="traffic_logs",
@@ -954,8 +863,8 @@ def create_test_dataset(db, company_id, factory_id, uploaded_by, filename):
     return dataset
 
 
-# Test 39: Super Admin can list datasets from all companies
-def test_super_admin_can_list_all_company_datasets(test_environment):
+# Test 39: Super Admin can list datasets
+def test_super_admin_can_list_datasets(test_environment):
     client, data = test_environment
 
     db = TestingSessionLocal()
@@ -963,18 +872,16 @@ def test_super_admin_can_list_all_company_datasets(test_environment):
     try:
         create_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"],
-            "company_one.csv"
+            "first.csv"
         )
 
         create_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"],
-            "company_two.csv"
+            data["second_factory_id"],
+            data["second_analyst_id"],
+            "second.csv"
         )
     finally:
         db.close()
@@ -989,14 +896,14 @@ def test_super_admin_can_list_all_company_datasets(test_environment):
     datasets = response.json()
     assert len(datasets) == 2
 
-    company_ids = [dataset["company_id"] for dataset in datasets]
+    factory_ids = [dataset["factory_id"] for dataset in datasets]
 
-    assert data["company1_id"] in company_ids
-    assert data["company2_id"] in company_ids
+    assert data["factory_id"] in factory_ids
+    assert data["second_factory_id"] in factory_ids
 
 
-# Test 40: Admin can list datasets from own company only
-def test_admin_can_list_only_company_datasets(test_environment):
+# Test 40: Admin can list datasets
+def test_admin_can_list_datasets(test_environment):
     client, data = test_environment
 
     db = TestingSessionLocal()
@@ -1004,18 +911,16 @@ def test_admin_can_list_only_company_datasets(test_environment):
     try:
         create_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"],
-            "company_one.csv"
+            "first.csv"
         )
 
         create_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"],
-            "company_two.csv"
+            data["second_factory_id"],
+            data["second_analyst_id"],
+            "second.csv"
         )
     finally:
         db.close()
@@ -1029,13 +934,14 @@ def test_admin_can_list_only_company_datasets(test_environment):
 
     datasets = response.json()
 
-    assert len(datasets) == 1
-    assert datasets[0]["company_id"] == data["company1_id"]
-    assert datasets[0]["filename"] == "company_one.csv"
+    assert len(datasets) == 2
+    assert {item["filename"] for item in datasets} == {
+        "first.csv", "second.csv"
+    }
 
 
-# Test 41: Analyst cannot access a dataset from another company
-def test_analyst_cannot_access_foreign_dataset(test_environment):
+# Test 42: Super Admin can access a dataset
+def test_super_admin_can_access_dataset(test_environment):
     client, data = test_environment
 
     db = TestingSessionLocal()
@@ -1043,37 +949,9 @@ def test_analyst_cannot_access_foreign_dataset(test_environment):
     try:
         dataset = create_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"],
-            "foreign_dataset.csv"
-        )
-
-        dataset_id = dataset.id
-    finally:
-        db.close()
-
-    response = client.get(
-        f"/data-upload/{dataset_id}",
-        headers=make_headers(data["analyst_id"])
-    )
-
-    assert response.status_code == 404
-
-
-# Test 42: Super Admin can access a dataset from another company
-def test_super_admin_can_access_foreign_dataset(test_environment):
-    client, data = test_environment
-
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_test_dataset(
-            db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"],
-            "company_one.csv"
+            "first.csv"
         )
 
         dataset_id = dataset.id
@@ -1086,12 +964,11 @@ def test_super_admin_can_access_foreign_dataset(test_environment):
     )
 
     assert response.status_code == 200
-    assert response.json()["company_id"] == data["company1_id"]
 
 
 
-# Test 43: Super Admin can upload to a factory in another company
-def test_super_admin_can_upload_to_foreign_factory(test_environment):
+# Test 43: Super Admin can upload to a factory
+def test_super_admin_can_upload(test_environment):
     client, data = test_environment
 
     csv_content = (
@@ -1117,7 +994,7 @@ def test_super_admin_can_upload_to_foreign_factory(test_environment):
         "/data-upload/",
         headers=make_headers(data["super_admin_id"]),
         data={
-            "factory_id": str(data["company1_factory_id"]),
+            "factory_id": str(data["factory_id"]),
             "dataset_type": "traffic_logs"
         },
         files={
@@ -1129,8 +1006,7 @@ def test_super_admin_can_upload_to_foreign_factory(test_environment):
 
     dataset_id = response.json()["dataset_id"]
 
-    assert response.json()["company_id"] == data["company1_id"]
-    assert response.json()["factory_id"] == data["company1_factory_id"]
+    assert response.json()["factory_id"] == data["factory_id"]
 
     # Verify dataset metadata and normalized records were saved
     db = TestingSessionLocal()
@@ -1141,8 +1017,7 @@ def test_super_admin_can_upload_to_foreign_factory(test_environment):
         ).first()
 
         assert saved_dataset is not None
-        assert saved_dataset.company_id == data["company1_id"]
-        assert saved_dataset.factory_id == data["company1_factory_id"]
+        assert saved_dataset.factory_id == data["factory_id"]
         assert saved_dataset.uploaded_by == data["super_admin_id"]
         assert saved_dataset.records == expected_records
         assert saved_dataset.records_count == 1
@@ -1163,30 +1038,6 @@ def test_super_admin_can_upload_to_foreign_factory(test_environment):
 
 
 
-# Test 44: Admin cannot upload to another company's factory
-def test_admin_cannot_upload_to_foreign_factory(test_environment):
-    client, data = test_environment
-
-    csv_content = (
-        b"timestamp,source_ip,destination_ip,protocol,packet_count\n"
-        b"2026-11-05T10:00:00,192.168.1.10,192.168.1.20,TCP,100"
-    )
-
-    response = client.post(
-        "/data-upload/",
-        headers=make_headers(data["admin_id"]),
-        data={
-            "factory_id": str(data["company2_factory_id"]),
-            "dataset_type": "traffic_logs"
-        },
-        files={
-            "file": ("admin_upload.csv", csv_content, "text/csv")
-        }
-    )
-
-    assert response.status_code == 404
-
-
 # Test 45: Upload to an inactive factory must be rejected
 def test_upload_to_inactive_factory_is_rejected(test_environment):
     client, data = test_environment
@@ -1195,7 +1046,7 @@ def test_upload_to_inactive_factory_is_rejected(test_environment):
 
     try:
         factory = db.query(Factory).filter(
-            Factory.id == data["company1_factory_id"]
+            Factory.id == data["factory_id"]
         ).first()
 
         factory.is_active = False
@@ -1212,7 +1063,7 @@ def test_upload_to_inactive_factory_is_rejected(test_environment):
         "/data-upload/",
         headers=make_headers(data["admin_id"]),
         data={
-            "factory_id": str(data["company1_factory_id"]),
+            "factory_id": str(data["factory_id"]),
             "dataset_type": "traffic_logs"
         },
         files={
@@ -1227,9 +1078,8 @@ def test_upload_to_inactive_factory_is_rejected(test_environment):
 # Network Events RBAC Tests
 # ==========================================
 
-def create_test_network_event(db, company_id, factory_id):
+def create_test_network_event(db, factory_id):
     event = NetworkEvent(
-        company_id=company_id,
         factory_id=factory_id,
         source_ip="192.168.1.10",
         destination_ip="192.168.1.20",
@@ -1247,14 +1097,14 @@ def create_test_network_event(db, company_id, factory_id):
     return event
 
 
-# Test 46: Super Admin sees events from all companies
-def test_super_admin_can_list_all_company_network_events(test_environment):
+# Test 46: Super Admin sees events
+def test_super_admin_can_list_network_events(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
-        create_test_network_event(db, data["company1_id"], data["company1_factory_id"])
-        create_test_network_event(db, data["company2_id"], data["company2_factory_id"])
+        create_test_network_event(db, data["factory_id"])
+        create_test_network_event(db, data["second_factory_id"])
     finally:
         db.close()
 
@@ -1267,19 +1117,19 @@ def test_super_admin_can_list_all_company_network_events(test_environment):
     events = response.json()
     assert len(events) == 2
 
-    company_ids = [event["company_id"] for event in events]
-    assert data["company1_id"] in company_ids
-    assert data["company2_id"] in company_ids
+    factory_ids = [event["factory_id"] for event in events]
+    assert data["factory_id"] in factory_ids
+    assert data["second_factory_id"] in factory_ids
 
 
-# Test 47: Admin sees only own company's events
-def test_admin_can_list_only_company_network_events(test_environment):
+# Test 47: Admin sees events
+def test_admin_can_list_network_events(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
-        create_test_network_event(db, data["company1_id"], data["company1_factory_id"])
-        create_test_network_event(db, data["company2_id"], data["company2_factory_id"])
+        create_test_network_event(db, data["factory_id"])
+        create_test_network_event(db, data["second_factory_id"])
     finally:
         db.close()
 
@@ -1290,18 +1140,17 @@ def test_admin_can_list_only_company_network_events(test_environment):
 
     assert response.status_code == 200
     events = response.json()
-    assert len(events) == 1
-    assert events[0]["company_id"] == data["company1_id"]
+    assert len(events) == 2
 
 
-# Test 48: Analyst sees only own company's events
-def test_analyst_can_list_company_network_events(test_environment):
+# Test 48: Analyst sees events
+def test_analyst_can_list_network_events(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
-        create_test_network_event(db, data["company1_id"], data["company1_factory_id"])
-        create_test_network_event(db, data["company2_id"], data["company2_factory_id"])
+        create_test_network_event(db, data["factory_id"])
+        create_test_network_event(db, data["second_factory_id"])
     finally:
         db.close()
 
@@ -1312,19 +1161,18 @@ def test_analyst_can_list_company_network_events(test_environment):
 
     assert response.status_code == 200
     events = response.json()
-    assert len(events) == 1
-    assert events[0]["company_id"] == data["company1_id"]
+    assert len(events) == 2
 
 
-# Test 49: Super Admin creates event for another company's factory
-def test_super_admin_can_create_event_for_foreign_factory(test_environment):
+# Test 49: Super Admin creates event
+def test_super_admin_can_create_event(test_environment):
     client, data = test_environment
 
     response = client.post(
         "/network-events/",
         headers=make_headers(data["super_admin_id"]),
         json={
-            "factory_id": data["company1_factory_id"],
+            "factory_id": data["factory_id"],
             "source_ip": "10.0.0.1",
             "destination_ip": "10.0.0.2",
             "protocol": "tcp",
@@ -1338,38 +1186,19 @@ def test_super_admin_can_create_event_for_foreign_factory(test_environment):
 
     assert response.status_code == 201
     result = response.json()
-    assert result["company_id"] == data["company1_id"]
-    assert result["factory_id"] == data["company1_factory_id"]
+    assert result["factory_id"] == data["factory_id"]
     assert result["protocol"] == "TCP"
 
 
-# Test 50: Admin cannot create event for another company's factory
-def test_admin_cannot_create_event_for_foreign_factory(test_environment):
-    client, data = test_environment
-
-    response = client.post(
-        "/network-events/",
-        headers=make_headers(data["admin_id"]),
-        json={
-            "factory_id": data["company2_factory_id"],
-            "source_ip": "10.0.0.1",
-            "destination_ip": "10.0.0.2",
-            "protocol": "TCP"
-        }
-    )
-
-    assert response.status_code == 404
-
-
-# Test 51: Analyst can create event in own company
-def test_analyst_can_create_event_for_own_factory(test_environment):
+# Test 51: Analyst can create event
+def test_analyst_can_create_event(test_environment):
     client, data = test_environment
 
     response = client.post(
         "/network-events/",
         headers=make_headers(data["analyst_id"]),
         json={
-            "factory_id": data["company1_factory_id"],
+            "factory_id": data["factory_id"],
             "source_ip": "10.0.0.1",
             "destination_ip": "10.0.0.2",
             "protocol": "UDP"
@@ -1377,7 +1206,6 @@ def test_analyst_can_create_event_for_own_factory(test_environment):
     )
 
     assert response.status_code == 201
-    assert response.json()["company_id"] == data["company1_id"]
 
 
 # Test 52: Inactive factory cannot receive network events
@@ -1387,7 +1215,7 @@ def test_network_event_rejected_for_inactive_factory(test_environment):
 
     try:
         factory = db.query(Factory).filter(
-            Factory.id == data["company1_factory_id"]
+            Factory.id == data["factory_id"]
         ).first()
 
         factory.is_active = False
@@ -1399,7 +1227,7 @@ def test_network_event_rejected_for_inactive_factory(test_environment):
         "/network-events/",
         headers=make_headers(data["admin_id"]),
         json={
-            "factory_id": data["company1_factory_id"],
+            "factory_id": data["factory_id"],
             "source_ip": "10.0.0.1",
             "destination_ip": "10.0.0.2",
             "protocol": "TCP"
@@ -1423,14 +1251,12 @@ def test_network_events_reject_unauthenticated_request(test_environment):
 
 def create_rbac_test_dataset(
     db,
-    company_id,
     factory_id,
     uploaded_by,
     filename="test_dataset.csv",
     records_count=2
 ):
     dataset = UploadedDataset(
-        company_id=company_id,
         factory_id=factory_id,
         uploaded_by=uploaded_by,
         dataset_type="system_logs",
@@ -1452,7 +1278,6 @@ def create_rbac_test_dataset(
 
 def create_rbac_test_prediction(db, dataset, label="normal", output=None):
     prediction = Prediction(
-        company_id=dataset.company_id,
         factory_id=dataset.factory_id,
         uploaded_dataset_id=dataset.id,
         record_index=0,
@@ -1474,24 +1299,22 @@ def create_rbac_test_prediction(db, dataset, label="normal", output=None):
 # Prediction RBAC Tests
 # ============================================================
 
-# Test 54: Super Admin can list predictions from all companies
-def test_super_admin_can_list_all_company_predictions(test_environment):
+# Test 54: Super Admin can list predictions
+def test_super_admin_can_list_predictions(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
         dataset1 = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
         dataset2 = create_rbac_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
+            data["second_factory_id"],
+            data["second_analyst_id"]
         )
 
         create_rbac_test_prediction(db, dataset1)
@@ -1509,24 +1332,22 @@ def test_super_admin_can_list_all_company_predictions(test_environment):
     assert len(response.json()) == 2
 
 
-# Test 55: Admin can list predictions from own company only
-def test_admin_can_list_own_company_predictions_only(test_environment):
+# Test 55: Admin can list predictions
+def test_admin_can_list_predictions(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
         dataset1 = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
         dataset2 = create_rbac_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
+            data["second_factory_id"],
+            data["second_analyst_id"]
         )
 
         create_rbac_test_prediction(db, dataset1)
@@ -1541,28 +1362,25 @@ def test_admin_can_list_own_company_predictions_only(test_environment):
     )
 
     assert response.status_code == 200
-    assert len(response.json()) == 1
-    assert response.json()[0]["company_id"] == data["company1_id"]
+    assert len(response.json()) == 2
 
 
-# Test 56: Analyst can list predictions from own company only
-def test_analyst_can_list_own_company_predictions_only(test_environment):
+# Test 56: Analyst can list predictions
+def test_analyst_can_list_predictions(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
         dataset1 = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
         dataset2 = create_rbac_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
+            data["second_factory_id"],
+            data["second_analyst_id"]
         )
 
         create_rbac_test_prediction(db, dataset1)
@@ -1577,20 +1395,18 @@ def test_analyst_can_list_own_company_predictions_only(test_environment):
     )
 
     assert response.status_code == 200
-    assert len(response.json()) == 1
-    assert response.json()[0]["company_id"] == data["company1_id"]
+    assert len(response.json()) == 2
 
 
-# Test 57: Super Admin can retrieve a foreign company prediction
-def test_super_admin_can_get_foreign_company_prediction(test_environment):
+# Test 57: Super Admin can retrieve a prediction
+def test_super_admin_can_get_prediction(test_environment):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -1606,61 +1422,6 @@ def test_super_admin_can_get_foreign_company_prediction(test_environment):
     )
 
     assert response.status_code == 200
-    assert response.json()["company_id"] == data["company1_id"]
-
-
-# Test 58: Admin cannot retrieve a foreign company prediction
-def test_admin_cannot_get_foreign_company_prediction(test_environment):
-    client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
-        )
-
-        prediction = create_rbac_test_prediction(db, dataset)
-        prediction_id = prediction.id
-
-    finally:
-        db.close()
-
-    response = client.get(
-        f"/predictions/{prediction_id}",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 404
-
-
-# Test 59: Analyst cannot retrieve a foreign company prediction
-def test_analyst_cannot_get_foreign_company_prediction(test_environment):
-    client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
-        )
-
-        prediction = create_rbac_test_prediction(db, dataset)
-        prediction_id = prediction.id
-
-    finally:
-        db.close()
-
-    response = client.get(
-        f"/predictions/{prediction_id}",
-        headers=make_headers(data["analyst_id"])
-    )
-
-    assert response.status_code == 404
 
 
 # Test 60: Super Admin cannot create predictions directly.
@@ -1766,18 +1527,16 @@ def seed_dashboard_test_data(data):
     try:
         dataset1 = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"],
-            filename="company_one.csv"
+            filename="first.csv"
         )
 
         dataset2 = create_rbac_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"],
-            filename="company_two.csv"
+            data["second_factory_id"],
+            data["second_analyst_id"],
+            filename="second.csv"
         )
 
         create_rbac_test_prediction(
@@ -1821,8 +1580,8 @@ def test_super_admin_can_view_platform_dashboard(test_environment):
     ) == 2
 
 
-# Test 67: Admin sees dashboard statistics for own company only
-def test_admin_can_view_own_company_dashboard(test_environment):
+# Test 67: Admin sees dashboard statistics
+def test_admin_can_view_dashboard(test_environment):
     client, data = test_environment
 
     seed_dashboard_test_data(data)
@@ -1836,21 +1595,22 @@ def test_admin_can_view_own_company_dashboard(test_environment):
 
     result = response.json()
 
-    assert result["total_datasets"] == 1
-    assert result["total_records"] == 2
-    assert result["total_predictions"] == 1
-    assert len(result["factories"]) == 1
+    assert result["total_datasets"] == 2
+    assert result["total_records"] == 4
+    assert result["total_predictions"] == 2
+    assert len(result["factories"]) == 2
 
-    assert result["factories"][0]["factory_id"] == data["company1_factory_id"]
+    assert {item["factory_id"] for item in result["factories"]} == {
+        data["factory_id"], data["second_factory_id"]
+    }
 
-    assert all(
-        item["prediction_label"] == "normal"
-        for item in result["predictions_by_label"]
-    )
+    assert {
+        item["prediction_label"] for item in result["predictions_by_label"]
+    } == {"normal", "malicious"}
 
 
-# Test 68: Analyst sees dashboard statistics for own company only
-def test_analyst_can_view_own_company_dashboard(test_environment):
+# Test 68: Analyst sees dashboard statistics
+def test_analyst_can_view_dashboard(test_environment):
     client, data = test_environment
 
     seed_dashboard_test_data(data)
@@ -1864,12 +1624,14 @@ def test_analyst_can_view_own_company_dashboard(test_environment):
 
     result = response.json()
 
-    assert result["total_datasets"] == 1
-    assert result["total_records"] == 2
-    assert result["total_predictions"] == 1
-    assert len(result["factories"]) == 1
+    assert result["total_datasets"] == 2
+    assert result["total_records"] == 4
+    assert result["total_predictions"] == 2
+    assert len(result["factories"]) == 2
 
-    assert result["factories"][0]["factory_id"] == data["company1_factory_id"]
+    assert {item["factory_id"] for item in result["factories"]} == {
+        data["factory_id"], data["second_factory_id"]
+    }
 
 
 # Test 69: Unauthenticated users cannot access dashboard statistics
@@ -1885,127 +1647,46 @@ def test_dashboard_rejects_unauthenticated_request(test_environment):
 # Companies RBAC Tests
 # ============================================================
 
-# Test 70: Super Admin can list all companies
-def test_super_admin_can_list_all_companies(test_environment):
+# Tests 70-77: Companies cannot be listed, created or selected by anyone
+@pytest.mark.parametrize("role", ["super_admin_id", "admin_id", "analyst_id"])
+def test_company_management_does_not_exist(test_environment, role):
     client, data = test_environment
+    headers = make_headers(data[role])
+    company_url = f"/companies/{data['company_id']}"
 
-    response = client.get(
-        "/companies/",
-        headers=make_headers(data["super_admin_id"])
-    )
+    responses = [
+        client.get("/companies/", headers=headers),
+        client.get("/companies/me", headers=headers),
+        client.post(
+            "/companies/", headers=headers, json={"name": "New Company"}
+        ),
+        client.get(company_url, headers=headers),
+        client.put(
+            company_url, headers=headers, json={"name": "Renamed"}
+        ),
+        client.delete(company_url, headers=headers),
+        client.put(
+            "/companies/me", headers=headers, json={"name": "Renamed"}
+        ),
+    ]
 
-    assert response.status_code == 200
+    assert [response.status_code for response in responses] == [404] * 7
 
-    companies = response.json()
+    db = TestingSessionLocal()
 
-    assert len(companies) == 2
-    assert {company["id"] for company in companies} == {
-        data["company1_id"],
-        data["company2_id"]
-    }
+    try:
+        names = {name for (name,) in db.query(Company.name)}
+    finally:
+        db.close()
 
-
-# Test 71: Super Admin can create a company
-def test_super_admin_can_create_company(test_environment):
-    client, data = test_environment
-
-    response = client.post(
-        "/companies/",
-        headers=make_headers(data["super_admin_id"]),
-        json={
-            "name": "New Test Company",
-            "industry": "Manufacturing",
-            "email": "newcompany@test.com"
-        }
-    )
-
-    assert response.status_code == 201
-    assert response.json()["name"] == "New Test Company"
-
-
-# Test 72: Super Admin can view another company's details
-def test_super_admin_can_view_foreign_company(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        f"/companies/{data['company1_id']}",
-        headers=make_headers(data["super_admin_id"])
-    )
-
-    assert response.status_code == 200
-    assert response.json()["id"] == data["company1_id"]
-
-
-# Test 73: Super Admin can update another company
-def test_super_admin_can_update_foreign_company(test_environment):
-    client, data = test_environment
-
-    response = client.put(
-        f"/companies/{data['company1_id']}",
-        headers=make_headers(data["super_admin_id"]),
-        json={
-            "industry": "Updated Manufacturing"
-        }
-    )
-
-    assert response.status_code == 200
-    assert response.json()["industry"] == "Updated Manufacturing"
-
-
-# Test 74: Admin cannot list all companies
-def test_admin_cannot_list_all_companies(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        "/companies/",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 403
-
-
-# Test 75: Analyst cannot create a company
-def test_analyst_cannot_create_company(test_environment):
-    client, data = test_environment
-
-    response = client.post(
-        "/companies/",
-        headers=make_headers(data["analyst_id"]),
-        json={
-            "name": "Unauthorized Company",
-            "industry": "Testing"
-        }
-    )
-
-    assert response.status_code == 403
-
-
-# Test 76: Admin cannot view another company's details
-def test_admin_cannot_view_foreign_company(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        f"/companies/{data['company2_id']}",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 403
-
-
-# Test 77: Unauthenticated users cannot list companies
-def test_unauthenticated_user_cannot_list_companies(test_environment):
-    client, data = test_environment
-
-    response = client.get("/companies/")
-
-    assert response.status_code == 401
+    assert names == {"Test Company"}
 
 
 # ============================================================
 # Notifications RBAC Tests
 # ============================================================
 
-def test_super_admin_can_view_notifications_from_all_companies(test_environment):
+def test_super_admin_can_view_notifications(test_environment):
     from datetime import datetime, timezone
 
     client, data = test_environment
@@ -2014,16 +1695,14 @@ def test_super_admin_can_view_notifications_from_all_companies(test_environment)
     try:
         notifications = [
             Notification(
-                company_id=data["company1_id"],
-                title="Company One Alert",
-                message="Alert from company one",
+                title="First Alert",
+                message="First message",
                 notification_type="critical",
                 created_at=datetime.now(timezone.utc)
             ),
             Notification(
-                company_id=data["company2_id"],
-                title="Company Two Alert",
-                message="Alert from company two",
+                title="Second Alert",
+                message="Second message",
                 notification_type="warning",
                 created_at=datetime.now(timezone.utc)
             )
@@ -2040,10 +1719,6 @@ def test_super_admin_can_view_notifications_from_all_companies(test_environment)
         assert response.status_code == 200
 
         results = response.json()
-        company_ids = {item["company_id"] for item in results}
-
-        assert data["company1_id"] in company_ids
-        assert data["company2_id"] in company_ids
         assert len(results) == 2
 
         unread_response = client.get(
@@ -2058,7 +1733,7 @@ def test_super_admin_can_view_notifications_from_all_companies(test_environment)
         db.close()
 
 
-def test_admin_and_analyst_can_only_view_own_company_notifications(test_environment):
+def test_admin_and_analyst_can_view_notifications(test_environment):
     from datetime import datetime, timezone
 
     client, data = test_environment
@@ -2067,16 +1742,14 @@ def test_admin_and_analyst_can_only_view_own_company_notifications(test_environm
     try:
         db.add_all([
             Notification(
-                company_id=data["company1_id"],
-                title="Company One Alert",
-                message="Own company notification",
+                title="First Alert",
+                message="First message",
                 notification_type="warning",
                 created_at=datetime.now(timezone.utc)
             ),
             Notification(
-                company_id=data["company2_id"],
-                title="Company Two Alert",
-                message="Foreign company notification",
+                title="Second Alert",
+                message="Second message",
                 notification_type="critical",
                 created_at=datetime.now(timezone.utc)
             )
@@ -2093,9 +1766,10 @@ def test_admin_and_analyst_can_only_view_own_company_notifications(test_environm
 
             results = response.json()
 
-            assert len(results) == 1
-            assert results[0]["company_id"] == data["company1_id"]
-            assert results[0]["title"] == "Company One Alert"
+            assert len(results) == 2
+            assert {item["title"] for item in results} == {
+                "First Alert", "Second Alert"
+            }
 
     finally:
         db.close()
@@ -2116,7 +1790,6 @@ def test_notifications_respect_user_account_creation_date(test_environment):
         assert user.created_at is not None
 
         old_notification = Notification(
-            company_id=data["company1_id"],
             title="Old Notification",
             message="Created before user account",
             notification_type="info",
@@ -2124,7 +1797,6 @@ def test_notifications_respect_user_account_creation_date(test_environment):
         )
 
         new_notification = Notification(
-            company_id=data["company1_id"],
             title="New Notification",
             message="Created after user account",
             notification_type="info",
@@ -2158,7 +1830,6 @@ def test_notification_read_status_is_independent_per_user(test_environment):
 
     try:
         notification = Notification(
-            company_id=data["company1_id"],
             title="Independent Read Test",
             message="Read status must be per user",
             notification_type="warning",
@@ -2344,16 +2015,16 @@ def test_get_current_user_profile_without_token(test_environment):
 # Factory Sensors RBAC Tests
 # ==========================================
 
-# Test: Admin can register a sensor in own company
-def test_admin_can_register_sensor_in_own_company(test_environment):
+# Test: Admin can register a sensor
+def test_admin_can_register_sensor(test_environment):
     client, data = test_environment
 
     response = client.post(
         "/sensors/",
         headers=make_headers(data["admin_id"]),
         json={
-            "name": "Company One Sensor",
-            "factory_id": data["company1_factory_id"]
+            "name": "First Sensor",
+            "factory_id": data["factory_id"]
         }
     )
 
@@ -2361,8 +2032,8 @@ def test_admin_can_register_sensor_in_own_company(test_environment):
 
     result = response.json()
 
-    assert result["name"] == "Company One Sensor"
-    assert result["factory_id"] == data["company1_factory_id"]
+    assert result["name"] == "First Sensor"
+    assert result["factory_id"] == data["factory_id"]
     assert result["is_active"] is True
     assert "sensor_token" in result
     assert len(result["sensor_token"]) > 30
@@ -2388,24 +2059,8 @@ def test_admin_can_register_sensor_in_own_company(test_environment):
         db.close()
 
 
-# Test: Admin cannot register a sensor in another company
-def test_admin_cannot_register_sensor_in_foreign_company(test_environment):
-    client, data = test_environment
-
-    response = client.post(
-        "/sensors/",
-        headers=make_headers(data["admin_id"]),
-        json={
-            "name": "Unauthorized Foreign Sensor",
-            "factory_id": data["company2_factory_id"]
-        }
-    )
-
-    assert response.status_code == 404
-
-
-# Test: Super Admin can register a sensor in another company
-def test_super_admin_can_register_sensor_in_foreign_company(test_environment):
+# Test: Super Admin can register a sensor
+def test_super_admin_can_register_sensor(test_environment):
     client, data = test_environment
 
     response = client.post(
@@ -2413,12 +2068,12 @@ def test_super_admin_can_register_sensor_in_foreign_company(test_environment):
         headers=make_headers(data["super_admin_id"]),
         json={
             "name": "Global Sensor",
-            "factory_id": data["company1_factory_id"]
+            "factory_id": data["factory_id"]
         }
     )
 
     assert response.status_code == 201
-    assert response.json()["factory_id"] == data["company1_factory_id"]
+    assert response.json()["factory_id"] == data["factory_id"]
 
 
 # Test: Security Analyst cannot register sensors
@@ -2430,7 +2085,7 @@ def test_analyst_cannot_register_sensor(test_environment):
         headers=make_headers(data["analyst_id"]),
         json={
             "name": "Unauthorized Sensor",
-            "factory_id": data["company1_factory_id"]
+            "factory_id": data["factory_id"]
         }
     )
 
@@ -2445,7 +2100,7 @@ def test_unauthenticated_user_cannot_register_sensor(test_environment):
         "/sensors/",
         json={
             "name": "Unauthenticated Sensor",
-            "factory_id": data["company1_factory_id"]
+            "factory_id": data["factory_id"]
         }
     )
 
@@ -2489,7 +2144,7 @@ def test_sensor_can_submit_network_event(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     response = client.post(
@@ -2512,7 +2167,7 @@ def test_sensor_can_submit_network_event(test_environment):
     result = response.json()
 
     assert result["sensor_id"] == sensor_id
-    assert result["factory_id"] == data["company1_factory_id"]
+    assert result["factory_id"] == data["factory_id"]
 
     db = TestingSessionLocal()
 
@@ -2526,8 +2181,7 @@ def test_sensor_can_submit_network_event(test_environment):
         ).first()
 
         assert event is not None
-        assert event.factory_id == data["company1_factory_id"]
-        assert event.company_id == data["company1_id"]
+        assert event.factory_id == data["factory_id"]
         assert event.protocol == "TCP"
 
         assert sensor.last_seen is not None
@@ -2573,7 +2227,7 @@ def test_inactive_sensor_cannot_submit_event(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
@@ -2595,14 +2249,14 @@ def test_sensor_cannot_submit_event_for_inactive_factory(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     db = TestingSessionLocal()
 
     try:
         factory = db.query(Factory).filter(
-            Factory.id == data["company1_factory_id"]
+            Factory.id == data["factory_id"]
         ).first()
 
         factory.is_active = False
@@ -2634,7 +2288,7 @@ def test_sensor_can_send_heartbeat(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     response = client.post(
@@ -2647,7 +2301,7 @@ def test_sensor_can_send_heartbeat(test_environment):
     result = response.json()
 
     assert result["sensor_id"] == sensor_id
-    assert result["factory_id"] == data["company1_factory_id"]
+    assert result["factory_id"] == data["factory_id"]
     assert result["message"] == "Sensor heartbeat received successfully"
     assert result["last_seen"] is not None
 
@@ -2690,7 +2344,7 @@ def test_inactive_sensor_cannot_send_heartbeat(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
@@ -2707,14 +2361,14 @@ def test_sensor_cannot_send_heartbeat_for_inactive_factory(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     db = TestingSessionLocal()
 
     try:
         factory = db.query(Factory).filter(
-            Factory.id == data["company1_factory_id"]
+            Factory.id == data["factory_id"]
         ).first()
 
         factory.is_active = False
@@ -2737,11 +2391,11 @@ def test_sensor_cannot_send_heartbeat_for_inactive_factory(test_environment):
 # Factory Sensor List Tests
 # ==========================================
 
-def test_sensor_list_admin_sees_only_own_company_sensors(test_environment):
+def test_sensor_list_admin_sees_sensors(test_environment):
     client, data = test_environment
 
-    _, sensor1_id = create_test_sensor(data["company1_factory_id"])
-    _, sensor2_id = create_test_sensor(data["company2_factory_id"])
+    _, sensor1_id = create_test_sensor(data["factory_id"])
+    _, sensor2_id = create_test_sensor(data["second_factory_id"])
 
     response = client.get(
         "/sensors/",
@@ -2753,14 +2407,14 @@ def test_sensor_list_admin_sees_only_own_company_sensors(test_environment):
     sensor_ids = [sensor["id"] for sensor in response.json()]
 
     assert sensor1_id in sensor_ids
-    assert sensor2_id not in sensor_ids
+    assert sensor2_id in sensor_ids
 
 
-def test_sensor_list_super_admin_sees_all_company_sensors(test_environment):
+def test_sensor_list_super_admin_sees_sensors(test_environment):
     client, data = test_environment
 
-    _, sensor1_id = create_test_sensor(data["company1_factory_id"])
-    _, sensor2_id = create_test_sensor(data["company2_factory_id"])
+    _, sensor1_id = create_test_sensor(data["factory_id"])
+    _, sensor2_id = create_test_sensor(data["second_factory_id"])
 
     response = client.get(
         "/sensors/",
@@ -2791,11 +2445,11 @@ def test_sensor_list_returns_correct_sensor_statuses(test_environment):
 
     client, data = test_environment
 
-    _, online_id = create_test_sensor(data["company1_factory_id"])
-    _, offline_id = create_test_sensor(data["company1_factory_id"])
-    _, never_seen_id = create_test_sensor(data["company1_factory_id"])
+    _, online_id = create_test_sensor(data["factory_id"])
+    _, offline_id = create_test_sensor(data["factory_id"])
+    _, never_seen_id = create_test_sensor(data["factory_id"])
     _, inactive_id = create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
@@ -2841,13 +2495,13 @@ def test_sensor_list_returns_correct_sensor_statuses(test_environment):
 def test_sensor_list_returns_inactive_when_factory_is_inactive(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company1_factory_id"])
+    _, sensor_id = create_test_sensor(data["factory_id"])
 
     db = TestingSessionLocal()
 
     try:
         factory = db.query(Factory).filter(
-            Factory.id == data["company1_factory_id"]
+            Factory.id == data["factory_id"]
         ).first()
 
         factory.is_active = False
@@ -2874,10 +2528,10 @@ def test_sensor_list_returns_inactive_when_factory_is_inactive(test_environment)
 # Factory Sensor Details Tests
 # ==========================================
 
-def test_sensor_details_admin_can_view_own_company_sensor(test_environment):
+def test_sensor_details_admin_can_view_sensor(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company1_factory_id"])
+    _, sensor_id = create_test_sensor(data["factory_id"])
 
     response = client.get(
         f"/sensors/{sensor_id}",
@@ -2886,27 +2540,14 @@ def test_sensor_details_admin_can_view_own_company_sensor(test_environment):
 
     assert response.status_code == 200
     assert response.json()["id"] == sensor_id
-    assert response.json()["factory_id"] == data["company1_factory_id"]
+    assert response.json()["factory_id"] == data["factory_id"]
 
 
-def test_sensor_details_admin_cannot_view_other_company_sensor(test_environment):
+
+def test_sensor_details_super_admin_can_view_sensor(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company2_factory_id"])
-
-    response = client.get(
-        f"/sensors/{sensor_id}",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Sensor not found"
-
-
-def test_sensor_details_super_admin_can_view_any_company_sensor(test_environment):
-    client, data = test_environment
-
-    _, sensor_id = create_test_sensor(data["company1_factory_id"])
+    _, sensor_id = create_test_sensor(data["factory_id"])
 
     response = client.get(
         f"/sensors/{sensor_id}",
@@ -2920,7 +2561,7 @@ def test_sensor_details_super_admin_can_view_any_company_sensor(test_environment
 def test_sensor_details_rejects_analyst(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company1_factory_id"])
+    _, sensor_id = create_test_sensor(data["factory_id"])
 
     response = client.get(
         f"/sensors/{sensor_id}",
@@ -2944,10 +2585,10 @@ def test_sensor_details_returns_404_for_nonexistent_sensor(test_environment):
 # Factory Sensor Status Update Tests
 # ==========================================
 
-def test_admin_can_deactivate_own_company_sensor(test_environment):
+def test_admin_can_deactivate_sensor(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company1_factory_id"])
+    _, sensor_id = create_test_sensor(data["factory_id"])
 
     response = client.patch(
         f"/sensors/{sensor_id}/status",
@@ -2960,11 +2601,11 @@ def test_admin_can_deactivate_own_company_sensor(test_environment):
     assert response.json()["status"] == "Inactive"
 
 
-def test_admin_can_activate_own_company_sensor(test_environment):
+def test_admin_can_activate_sensor(test_environment):
     client, data = test_environment
 
     _, sensor_id = create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
@@ -2979,25 +2620,11 @@ def test_admin_can_activate_own_company_sensor(test_environment):
     assert response.json()["status"] == "Offline"
 
 
-def test_admin_cannot_change_other_company_sensor_status(test_environment):
+
+def test_super_admin_can_change_sensor_status(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company2_factory_id"])
-
-    response = client.patch(
-        f"/sensors/{sensor_id}/status",
-        json={"is_active": False},
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Sensor not found"
-
-
-def test_super_admin_can_change_any_company_sensor_status(test_environment):
-    client, data = test_environment
-
-    _, sensor_id = create_test_sensor(data["company2_factory_id"])
+    _, sensor_id = create_test_sensor(data["second_factory_id"])
 
     response = client.patch(
         f"/sensors/{sensor_id}/status",
@@ -3013,7 +2640,7 @@ def test_super_admin_can_change_any_company_sensor_status(test_environment):
 def test_analyst_cannot_change_sensor_status(test_environment):
     client, data = test_environment
 
-    _, sensor_id = create_test_sensor(data["company1_factory_id"])
+    _, sensor_id = create_test_sensor(data["factory_id"])
 
     response = client.patch(
         f"/sensors/{sensor_id}/status",
@@ -3044,7 +2671,7 @@ def test_deactivated_sensor_cannot_submit_events_or_heartbeat(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     # Deactivate sensor
@@ -3087,7 +2714,7 @@ def test_reactivated_sensor_can_use_same_token(test_environment):
     client, data = test_environment
 
     token, sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     # Deactivate sensor
@@ -3117,7 +2744,7 @@ def test_reactivated_sensor_can_use_same_token(test_environment):
 
     assert heartbeat_response.status_code == 200
 
-def test_admin_can_view_own_company_sensor_dashboard_summary(test_environment):
+def test_admin_can_view_sensor_dashboard_summary(test_environment):
     client, data = test_environment
 
     from datetime import datetime, timezone, timedelta
@@ -3129,7 +2756,6 @@ def test_admin_can_view_own_company_sensor_dashboard_summary(test_environment):
         inactive_factory = Factory(
             name="Inactive Factory",
             location="Cairo",
-            company_id=data["company1_id"],
             is_active=False
         )
 
@@ -3144,23 +2770,23 @@ def test_admin_can_view_own_company_sensor_dashboard_summary(test_environment):
 
     # Create four sensors
     _, online_sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     _, offline_sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     _, inactive_sensor_id = create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
     _, inactive_factory_sensor_id = create_test_sensor(
         inactive_factory_id
     )
-    # Create a sensor for another company
-    create_test_sensor(data["company2_factory_id"])
+    # Create a sensor for the second factory
+    create_test_sensor(data["second_factory_id"])
 
     # Set timestamps
     db = TestingSessionLocal()
@@ -3194,16 +2820,16 @@ def test_admin_can_view_own_company_sensor_dashboard_summary(test_environment):
 
     result = response.json()
 
-    assert result["total_sensors"] == 4
+    assert result["total_sensors"] == 5
     assert result["online_sensors"] == 1
-    assert result["offline_sensors"] == 1
+    assert result["offline_sensors"] == 2
     assert result["inactive_sensors"] == 2
 
-def test_super_admin_can_view_all_companies_sensor_dashboard_summary(test_environment):
+def test_super_admin_can_view_sensor_dashboard_summary(test_environment):
     client, data = test_environment
 
-    create_test_sensor(data["company1_factory_id"])
-    create_test_sensor(data["company2_factory_id"])
+    create_test_sensor(data["factory_id"])
+    create_test_sensor(data["second_factory_id"])
 
     response = client.get(
         "/sensors/dashboard/summary",
@@ -3235,7 +2861,7 @@ def test_sensor_dashboard_summary_requires_authentication(test_environment):
     )
 
     assert response.status_code == 401
-def test_admin_can_view_own_company_factory_sensor_dashboard(test_environment):
+def test_admin_can_view_factory_sensor_dashboard(test_environment):
     client, data = test_environment
 
     from datetime import datetime, timezone, timedelta
@@ -3246,14 +2872,12 @@ def test_admin_can_view_own_company_factory_sensor_dashboard(test_environment):
         inactive_factory = Factory(
             name="Inactive Dashboard Factory",
             location="Cairo",
-            company_id=data["company1_id"],
             is_active=False
         )
 
         empty_factory = Factory(
             name="Empty Dashboard Factory",
             location="Giza",
-            company_id=data["company1_id"],
             is_active=True
         )
 
@@ -3268,24 +2892,24 @@ def test_admin_can_view_own_company_factory_sensor_dashboard(test_environment):
     finally:
         db.close()
 
-    # Create sensors in the Admin's company
+    # Create sensors in the first factory
     _, online_sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     _, offline_sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
     create_test_sensor(inactive_factory_id)
 
-    # Create a sensor in another company
-    create_test_sensor(data["company2_factory_id"])
+    # Create a sensor in the second factory
+    create_test_sensor(data["second_factory_id"])
 
     # Set sensor timestamps
     db = TestingSessionLocal()
@@ -3324,15 +2948,14 @@ def test_admin_can_view_own_company_factory_sensor_dashboard(test_environment):
         for item in results
     }
 
-    # Admin can see the factories belonging to their company
-    assert data["company1_factory_id"] in factories
+    # Admin sees every factory
+    assert data["factory_id"] in factories
     assert inactive_factory_id in factories
     assert empty_factory_id in factories
 
-    # Admin cannot see another company's factory
-    assert data["company2_factory_id"] not in factories
+    assert data["second_factory_id"] in factories
 
-    main_factory = factories[data["company1_factory_id"]]
+    main_factory = factories[data["factory_id"]]
 
     assert main_factory["total_sensors"] == 3
     assert main_factory["online_sensors"] == 1
@@ -3353,11 +2976,11 @@ def test_admin_can_view_own_company_factory_sensor_dashboard(test_environment):
     assert empty_factory_result["inactive_sensors"] == 0
 
 
-def test_super_admin_can_view_all_companies_factory_sensor_dashboard(test_environment):
+def test_super_admin_can_view_factory_sensor_dashboard(test_environment):
     client, data = test_environment
 
-    create_test_sensor(data["company1_factory_id"])
-    create_test_sensor(data["company2_factory_id"])
+    create_test_sensor(data["factory_id"])
+    create_test_sensor(data["second_factory_id"])
 
     response = client.get(
         "/sensors/dashboard/factories",
@@ -3373,11 +2996,11 @@ def test_super_admin_can_view_all_companies_factory_sensor_dashboard(test_enviro
         for item in results
     }
 
-    assert data["company1_factory_id"] in factories
-    assert data["company2_factory_id"] in factories
+    assert data["factory_id"] in factories
+    assert data["second_factory_id"] in factories
 
-    assert factories[data["company1_factory_id"]]["total_sensors"] == 1
-    assert factories[data["company2_factory_id"]]["total_sensors"] == 1
+    assert factories[data["factory_id"]]["total_sensors"] == 1
+    assert factories[data["second_factory_id"]]["total_sensors"] == 1
 
 
 def test_analyst_cannot_view_factory_sensor_dashboard(test_environment):
@@ -3407,20 +3030,20 @@ def test_admin_can_view_own_factory_sensor_dashboard_details(test_environment):
 
     # Create sensors with different statuses
     _, online_sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     _, offline_sensor_id = create_test_sensor(
-        data["company1_factory_id"]
+        data["factory_id"]
     )
 
     create_test_sensor(
-        data["company1_factory_id"],
+        data["factory_id"],
         is_active=False
     )
 
-    # Create a sensor in another company
-    create_test_sensor(data["company2_factory_id"])
+    # Create a sensor in the second factory
+    create_test_sensor(data["second_factory_id"])
 
     db = TestingSessionLocal()
 
@@ -3441,8 +3064,7 @@ def test_admin_can_view_own_factory_sensor_dashboard_details(test_environment):
 
         # Create a network event for this factory
         event = NetworkEvent(
-            company_id=data["company1_id"],
-            factory_id=data["company1_factory_id"],
+            factory_id=data["factory_id"],
             source_ip="192.168.1.10",
             destination_ip="192.168.1.20",
             protocol="TCP",
@@ -3461,7 +3083,7 @@ def test_admin_can_view_own_factory_sensor_dashboard_details(test_environment):
         db.close()
 
     response = client.get(
-        f"/sensors/dashboard/factories/{data['company1_factory_id']}",
+        f"/sensors/dashboard/factories/{data['factory_id']}",
         headers=make_headers(data["admin_id"])
     )
 
@@ -3469,8 +3091,7 @@ def test_admin_can_view_own_factory_sensor_dashboard_details(test_environment):
 
     result = response.json()
 
-    assert result["factory_id"] == data["company1_factory_id"]
-    assert result["company_id"] == data["company1_id"]
+    assert result["factory_id"] == data["factory_id"]
 
     assert result["total_sensors"] == 3
     assert result["online_sensors"] == 1
@@ -3492,22 +3113,12 @@ def test_admin_can_view_own_factory_sensor_dashboard_details(test_environment):
     assert result["recent_events"][0]["protocol"] == "TCP"
 
 
-def test_admin_cannot_view_other_company_factory_details(test_environment):
+
+def test_super_admin_can_view_factory_details(test_environment):
     client, data = test_environment
 
     response = client.get(
-        f"/sensors/dashboard/factories/{data['company2_factory_id']}",
-        headers=make_headers(data["admin_id"])
-    )
-
-    assert response.status_code == 404
-
-
-def test_super_admin_can_view_any_company_factory_details(test_environment):
-    client, data = test_environment
-
-    response = client.get(
-        f"/sensors/dashboard/factories/{data['company2_factory_id']}",
+        f"/sensors/dashboard/factories/{data['second_factory_id']}",
         headers=make_headers(data["super_admin_id"])
     )
 
@@ -3515,15 +3126,14 @@ def test_super_admin_can_view_any_company_factory_details(test_environment):
 
     result = response.json()
 
-    assert result["factory_id"] == data["company2_factory_id"]
-    assert result["company_id"] == data["company2_id"]
+    assert result["factory_id"] == data["second_factory_id"]
 
 
 def test_analyst_cannot_view_factory_sensor_dashboard_details(test_environment):
     client, data = test_environment
 
     response = client.get(
-        f"/sensors/dashboard/factories/{data['company1_factory_id']}",
+        f"/sensors/dashboard/factories/{data['factory_id']}",
         headers=make_headers(data["analyst_id"])
     )
 
@@ -3534,7 +3144,7 @@ def test_factory_sensor_dashboard_details_requires_authentication(test_environme
     client, data = test_environment
 
     response = client.get(
-        f"/sensors/dashboard/factories/{data['company1_factory_id']}"
+        f"/sensors/dashboard/factories/{data['factory_id']}"
     )
 
     assert response.status_code == 401
@@ -3563,8 +3173,7 @@ def test_factory_dashboard_details_returns_latest_10_events_in_order(test_enviro
         # Create 12 events with different timestamps
         for i in range(12):
             event = NetworkEvent(
-                company_id=data["company1_id"],
-                factory_id=data["company1_factory_id"],
+                factory_id=data["factory_id"],
                 source_ip=f"10.0.0.{i + 1}",
                 destination_ip="10.0.1.1",
                 protocol="TCP",
@@ -3579,7 +3188,7 @@ def test_factory_dashboard_details_returns_latest_10_events_in_order(test_enviro
         db.close()
 
     response = client.get(
-        f"/sensors/dashboard/factories/{data['company1_factory_id']}",
+        f"/sensors/dashboard/factories/{data['factory_id']}",
         headers=make_headers(data["admin_id"])
     )
 
@@ -3616,7 +3225,7 @@ def test_upload_normalizes_filename_before_saving(test_environment):
         "/data-upload/",
         headers=make_headers(data["admin_id"]),
         data={
-            "factory_id": str(data["company1_factory_id"]),
+            "factory_id": str(data["factory_id"]),
             "dataset_type": "traffic_logs"
         },
         files={
@@ -3687,35 +3296,6 @@ def test_ml_predict_rejects_unauthenticated_request(test_environment):
     assert response.status_code == 401
 
 
-# Test 3: Admin cannot predict records from another company
-def test_ml_predict_rejects_foreign_company_dataset(test_environment):
-    client, data = test_environment
-    db = TestingSessionLocal()
-
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
-        )
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
-
-    response = client.post(
-        "/ml/predict",
-        headers=make_headers(data["admin_id"]),
-        json={
-            "dataset_id": dataset_id,
-            "record_index": 0
-        }
-    )
-
-    assert response.status_code == 404
-
-
 # Test 4: ML prediction rejects an out-of-range record index
 def test_ml_predict_rejects_invalid_record_index(test_environment):
     client, data = test_environment
@@ -3724,8 +3304,7 @@ def test_ml_predict_rejects_invalid_record_index(test_environment):
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"],
             records_count=2
         )
@@ -3754,8 +3333,7 @@ def test_ml_predict_returns_503_when_model_not_configured(test_environment):
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
         dataset_id = dataset.id
@@ -3787,8 +3365,7 @@ def test_prediction_service_creates_critical_notification(test_environment):
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -3817,7 +3394,6 @@ def test_prediction_service_creates_critical_notification(test_environment):
 
         assert saved_prediction is not None
         assert notification is not None
-        assert notification.company_id == dataset.company_id
         assert notification.notification_type == "critical"
 
     finally:
@@ -3831,8 +3407,7 @@ def test_prediction_service_normal_prediction_does_not_create_notification(test_
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -3876,8 +3451,7 @@ def test_prediction_service_rolls_back_when_notification_creation_fails(
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -3894,7 +3468,7 @@ def test_prediction_service_rolls_back_when_notification_creation_fails(
             raise RuntimeError("Simulated notification failure")
 
         monkeypatch.setattr(
-            "app.services.prediction_service.create_company_notification",
+            "app.services.prediction_service.create_notification",
             simulate_notification_failure
         )
 
@@ -3912,9 +3486,7 @@ def test_prediction_service_rolls_back_when_notification_creation_fails(
             Prediction.uploaded_dataset_id == dataset.id
         ).count()
 
-        saved_notifications = db.query(Notification).filter(
-            Notification.company_id == dataset.company_id
-        ).count()
+        saved_notifications = db.query(Notification).count()
 
         assert saved_predictions == 0
         assert saved_notifications == 0
@@ -3922,39 +3494,9 @@ def test_prediction_service_rolls_back_when_notification_creation_fails(
     finally:
         db.close()
 
-# Test 6: Analyst cannot predict records from another company
-def test_ml_predict_rejects_foreign_company_dataset_for_analyst(test_environment):
-    client, data = test_environment
-    db = TestingSessionLocal()
+# Test 7: Super Admin can reach inference for a dataset
 
-    try:
-        dataset = create_rbac_test_dataset(
-            db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
-        )
-        dataset_id = dataset.id
-
-    finally:
-        db.close()
-
-    response = client.post(
-        "/ml/predict",
-        headers=make_headers(data["analyst_id"]),
-        json={
-            "dataset_id": dataset_id,
-            "record_index": 0
-        }
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Dataset not found"
-
-
-# Test 7: Super Admin can reach inference for a foreign company dataset
-
-def test_ml_predict_super_admin_can_access_foreign_company_dataset(
+def test_ml_predict_super_admin_reaches_inference(
     test_environment,
     monkeypatch
 ):
@@ -3964,9 +3506,8 @@ def test_ml_predict_super_admin_can_access_foreign_company_dataset(
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
+            data["second_factory_id"],
+            data["second_analyst_id"]
         )
         dataset_id = dataset.id
 
@@ -4022,8 +3563,7 @@ def test_ml_predict_super_admin_can_access_foreign_company_dataset(
         "raw_output": None
     }
     assert body["prediction"]["uploaded_dataset_id"] == dataset_id
-    assert body["prediction"]["company_id"] == data["company2_id"]
-    assert body["prediction"]["factory_id"] == data["company2_factory_id"]
+    assert body["prediction"]["factory_id"] == data["second_factory_id"]
 
 
 
@@ -4037,8 +3577,7 @@ def test_prediction_service_suspicious_prediction_creates_warning_notification(
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -4067,7 +3606,6 @@ def test_prediction_service_suspicious_prediction_creates_warning_notification(
 
         assert notification.notification_type == "warning"
         assert notification.title == "Suspicious Activity Detected"
-        assert notification.company_id == data["company1_id"]
         assert "suspicious" in notification.message
         assert f"Prediction ID: {prediction.id}" in notification.message
 
@@ -4075,36 +3613,33 @@ def test_prediction_service_suspicious_prediction_creates_warning_notification(
         db.close()
 
 
-# Test 9: Cross-company predictions keep their dataset's company and
-# factory, and reads follow the RBAC policy.
-def test_prediction_service_cross_company_persistence_follows_rbac(
+# Test 9: Predictions keep their dataset's factory; every role can read them.
+def test_prediction_service_persistence_per_factory(
     test_environment
 ):
     client, data = test_environment
     db = TestingSessionLocal()
 
     try:
-        # Company Two dataset, uploaded by a Company Two user.
-        company2_dataset = create_rbac_test_dataset(
+        # Dataset of the second factory.
+        second_dataset = create_rbac_test_dataset(
             db,
-            data["company2_id"],
-            data["company2_factory_id"],
-            data["foreign_user_id"]
+            data["second_factory_id"],
+            data["second_analyst_id"]
         )
 
-        # Company One dataset, outside the Super Admin's own company.
-        company1_dataset = create_rbac_test_dataset(
+        # Dataset of the first factory.
+        first_dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
-        company2_prediction = save_prediction_and_notification(
+        second_prediction = save_prediction_and_notification(
             db=db,
-            dataset=company2_dataset,
+            dataset=second_dataset,
             prediction_data=PredictionCreate(
-                uploaded_dataset_id=company2_dataset.id,
+                uploaded_dataset_id=second_dataset.id,
                 record_index=0,
                 model_name="Test Security Model",
                 prediction_label="malicious",
@@ -4113,11 +3648,11 @@ def test_prediction_service_cross_company_persistence_follows_rbac(
             )
         )
 
-        company1_prediction = save_prediction_and_notification(
+        first_prediction = save_prediction_and_notification(
             db=db,
-            dataset=company1_dataset,
+            dataset=first_dataset,
             prediction_data=PredictionCreate(
-                uploaded_dataset_id=company1_dataset.id,
+                uploaded_dataset_id=first_dataset.id,
                 record_index=1,
                 model_name="Test Security Model",
                 prediction_label="normal",
@@ -4126,80 +3661,41 @@ def test_prediction_service_cross_company_persistence_follows_rbac(
             )
         )
 
-        company2_prediction_id = company2_prediction.id
-        company1_prediction_id = company1_prediction.id
+        second_prediction_id = second_prediction.id
+        first_prediction_id = first_prediction.id
 
-        # company_id and factory_id come from the dataset.
-        assert company2_prediction.company_id == data["company2_id"]
-        assert company2_prediction.factory_id == data["company2_factory_id"]
-        assert company2_prediction.uploaded_dataset_id == company2_dataset.id
+        # factory_id comes from the dataset.
+        assert second_prediction.factory_id == data["second_factory_id"]
+        assert second_prediction.uploaded_dataset_id == second_dataset.id
 
-        assert company1_prediction.company_id == data["company1_id"]
-        assert company1_prediction.factory_id == data["company1_factory_id"]
-        assert company1_prediction.uploaded_dataset_id == company1_dataset.id
+        assert first_prediction.factory_id == data["factory_id"]
+        assert first_prediction.uploaded_dataset_id == first_dataset.id
 
-        # The alert belongs only to the dataset's company.
-        company2_notification = db.query(Notification).filter(
-            Notification.prediction_id == company2_prediction_id
-        ).one()
+        # Only the malicious prediction raises a notification.
+        notification = db.query(Notification).one()
 
-        assert company2_notification.company_id == data["company2_id"]
-        assert company2_notification.notification_type == "critical"
-
-        assert db.query(Notification).filter(
-            Notification.company_id == data["company1_id"]
-        ).count() == 0
+        assert notification.prediction_id == second_prediction_id
+        assert notification.notification_type == "critical"
 
     finally:
         db.close()
 
-    # Admin and Security Analyst of Company One cannot read
-    # Company Two's prediction, by ID or in the list.
-    for user_key in ("admin_id", "analyst_id"):
+    # Every role reads both factories' predictions, by ID and in the list.
+    for user_key in ("admin_id", "analyst_id", "super_admin_id"):
         headers = make_headers(data[user_key])
 
-        detail_response = client.get(
-            f"/predictions/{company2_prediction_id}",
-            headers=headers
+        detail = client.get(
+            f"/predictions/{second_prediction_id}", headers=headers
         )
 
-        assert detail_response.status_code == 404
+        assert detail.status_code == 200
+        assert detail.json()["factory_id"] == data["second_factory_id"]
 
-        list_response = client.get("/predictions/", headers=headers)
+        listed = client.get("/predictions/", headers=headers)
 
-        assert list_response.status_code == 200
-
-        listed_ids = {item["id"] for item in list_response.json()}
-
-        assert company2_prediction_id not in listed_ids
-        assert company1_prediction_id in listed_ids
-
-    # Super Admin (Company Two) can read another company's prediction,
-    # with its original company and factory preserved.
-    super_admin_headers = make_headers(data["super_admin_id"])
-
-    super_admin_response = client.get(
-        f"/predictions/{company1_prediction_id}",
-        headers=super_admin_headers
-    )
-
-    assert super_admin_response.status_code == 200
-
-    result = super_admin_response.json()
-
-    assert result["company_id"] == data["company1_id"]
-    assert result["factory_id"] == data["company1_factory_id"]
-
-    super_admin_list = client.get(
-        "/predictions/",
-        headers=super_admin_headers
-    )
-
-    assert super_admin_list.status_code == 200
-
-    super_admin_ids = {item["id"] for item in super_admin_list.json()}
-
-    assert {company1_prediction_id, company2_prediction_id} <= super_admin_ids
+        assert {item["id"] for item in listed.json()} == {
+            first_prediction_id, second_prediction_id
+        }
 
 
 
@@ -4207,13 +3703,12 @@ def test_prediction_service_cross_company_persistence_follows_rbac(
 # ML Predict Persistence Tests (inference is mocked; no model exists)
 # ============================================================
 
-def make_ml_dataset(company_id, factory_id, uploaded_by):
+def make_ml_dataset(factory_id, uploaded_by):
     db = TestingSessionLocal()
 
     try:
         dataset = create_rbac_test_dataset(
             db,
-            company_id,
             factory_id,
             uploaded_by
         )
@@ -4266,8 +3761,7 @@ def test_ml_predict_persists_normal_prediction_without_notification(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4297,8 +3791,7 @@ def test_ml_predict_persists_normal_prediction_without_notification(
             Prediction.id == prediction["id"]
         ).one()
 
-        assert saved.company_id == data["company1_id"]
-        assert saved.factory_id == data["company1_factory_id"]
+        assert saved.factory_id == data["factory_id"]
         assert saved.uploaded_dataset_id == dataset_id
         assert saved.record_index == 1
         assert saved.model_name == "Test Security Model"
@@ -4331,8 +3824,7 @@ def test_ml_predict_creates_notification_for_alert_labels(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4355,7 +3847,6 @@ def test_ml_predict_creates_notification_for_alert_labels(
 
         assert len(notifications) == 1
         assert notifications[0].prediction_id == prediction_id
-        assert notifications[0].company_id == data["company1_id"]
         assert notifications[0].notification_type == expected_type
         assert notifications[0].title == expected_title
 
@@ -4369,8 +3860,7 @@ def test_ml_predict_rolls_back_when_notification_fails(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4380,7 +3870,7 @@ def test_ml_predict_rolls_back_when_notification_fails(
         raise RuntimeError("database detail that must not leak")
 
     monkeypatch.setattr(
-        "app.services.prediction_service.create_company_notification",
+        "app.services.prediction_service.create_notification",
         fail_notification
     )
 
@@ -4443,8 +3933,7 @@ def test_ml_predict_rejects_malformed_inference_output(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4470,8 +3959,7 @@ def test_ml_predict_accepts_confidence_outside_zero_to_one(
     # No range is assumed until the ML team defines confidence semantics.
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4496,8 +3984,7 @@ def test_ml_predict_unexpected_inference_error_is_generic_500(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4521,8 +4008,7 @@ def test_ml_predict_unexpected_inference_error_is_generic_500(
 def test_ml_predict_model_not_configured_saves_nothing(test_environment):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4538,47 +4024,13 @@ def test_ml_predict_model_not_configured_saves_nothing(test_environment):
     assert count_predictions_and_notifications() == (0, 0)
 
 
-@pytest.mark.parametrize("user_key", ["admin_id", "analyst_id"])
-def test_ml_predict_foreign_dataset_never_reaches_inference(
-    test_environment,
-    monkeypatch,
-    user_key
-):
-    client, data = test_environment
-    dataset_id = make_ml_dataset(
-        data["company2_id"],
-        data["company2_factory_id"],
-        data["foreign_user_id"]
-    )
-
-    calls = []
-    mock_inference(
-        monkeypatch,
-        result=contract_result("malicious"),
-        calls=calls
-    )
-
-    response = client.post(
-        "/ml/predict",
-        headers=make_headers(data[user_key]),
-        json={"dataset_id": dataset_id, "record_index": 0}
-    )
-
-    assert response.status_code == 404
-    assert response.json() == {"detail": "Dataset not found"}
-    assert calls == []
-    assert count_predictions_and_notifications() == (0, 0)
-
-
-def test_ml_predict_super_admin_persists_under_dataset_company(
+def test_ml_predict_super_admin_persists_prediction(
     test_environment,
     monkeypatch
 ):
-    # The Super Admin belongs to Company Two; the dataset to Company One.
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4594,8 +4046,7 @@ def test_ml_predict_super_admin_persists_under_dataset_company(
 
     prediction = response.json()["prediction"]
 
-    assert prediction["company_id"] == data["company1_id"]
-    assert prediction["factory_id"] == data["company1_factory_id"]
+    assert prediction["factory_id"] == data["factory_id"]
     assert prediction["uploaded_dataset_id"] == dataset_id
 
     db = TestingSessionLocal()
@@ -4603,8 +4054,6 @@ def test_ml_predict_super_admin_persists_under_dataset_company(
     try:
         notification = db.query(Notification).one()
 
-        assert notification.company_id == data["company1_id"]
-        assert notification.company_id != data["company2_id"]
         assert notification.notification_type == "critical"
 
     finally:
@@ -4617,8 +4066,7 @@ def test_ml_predict_ignores_client_supplied_ownership_fields(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4630,8 +4078,8 @@ def test_ml_predict_ignores_client_supplied_ownership_fields(
         json={
             "dataset_id": dataset_id,
             "record_index": 0,
-            "company_id": data["company2_id"],
-            "factory_id": data["company2_factory_id"],
+            "company_id": 999,
+            "factory_id": data["second_factory_id"],
             "uploaded_dataset_id": 999
         }
     )
@@ -4640,8 +4088,7 @@ def test_ml_predict_ignores_client_supplied_ownership_fields(
 
     prediction = response.json()["prediction"]
 
-    assert prediction["company_id"] == data["company1_id"]
-    assert prediction["factory_id"] == data["company1_factory_id"]
+    assert prediction["factory_id"] == data["factory_id"]
     assert prediction["uploaded_dataset_id"] == dataset_id
 
 
@@ -4654,8 +4101,7 @@ def test_prediction_service_rejects_record_index_outside_dataset(
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"],
             records_count=2
         )
@@ -4686,8 +4132,7 @@ def test_prediction_service_rejects_mismatched_dataset_id(test_environment):
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -4716,8 +4161,7 @@ def test_ml_predict_allows_dataset_of_inactive_factory(
     # Historical datasets stay available for forensic analysis.
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4725,7 +4169,7 @@ def test_ml_predict_allows_dataset_of_inactive_factory(
 
     try:
         factory = db.query(Factory).filter(
-            Factory.id == data["company1_factory_id"]
+            Factory.id == data["factory_id"]
         ).one()
         factory.is_active = False
         db.commit()
@@ -4745,15 +4189,14 @@ def test_ml_predict_allows_dataset_of_inactive_factory(
 
     prediction = response.json()["prediction"]
 
-    assert prediction["company_id"] == data["company1_id"]
-    assert prediction["factory_id"] == data["company1_factory_id"]
+    assert prediction["factory_id"] == data["factory_id"]
     assert count_predictions_and_notifications() == (1, 1)
 
 
 @pytest.mark.parametrize(
     "factory_key",
-    ["company2_factory_id", None],
-    ids=["factory-of-another-company", "missing-factory"]
+    [None],
+    ids=["missing-factory"]
 )
 def test_ml_predict_rejects_dataset_without_valid_factory(
     test_environment,
@@ -4763,9 +4206,8 @@ def test_ml_predict_rejects_dataset_without_valid_factory(
     client, data = test_environment
     factory_id = data[factory_key] if factory_key else 9999
 
-    # A Company One dataset whose factory is not a Company One factory.
+    # A dataset whose factory does not exist.
     dataset_id = make_ml_dataset(
-        data["company1_id"],
         factory_id,
         data["admin_id"]
     )
@@ -4812,8 +4254,7 @@ def test_ml_predict_severity_ignores_raw_output_status(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4850,8 +4291,7 @@ def test_prediction_service_refresh_failure_after_commit_keeps_save(
     try:
         dataset = create_rbac_test_dataset(
             db,
-            data["company1_id"],
-            data["company1_factory_id"],
+            data["factory_id"],
             data["admin_id"]
         )
 
@@ -4885,7 +4325,6 @@ def test_prediction_service_refresh_failure_after_commit_keeps_save(
         notification = db.query(Notification).one()
 
         assert saved.prediction_label == "malicious"
-        assert saved.company_id == data["company1_id"]
         assert notification.prediction_id == saved.id
         assert notification.notification_type == "critical"
 
@@ -4899,8 +4338,7 @@ def test_ml_predict_refresh_failure_after_commit_reports_success(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 
@@ -4937,8 +4375,7 @@ def test_ml_predict_unreadable_saved_prediction_reports_success(
 ):
     client, data = test_environment
     dataset_id = make_ml_dataset(
-        data["company1_id"],
-        data["company1_factory_id"],
+        data["factory_id"],
         data["admin_id"]
     )
 

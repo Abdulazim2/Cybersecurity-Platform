@@ -12,15 +12,12 @@ from app.database.connection import Base
 
 
 class SecurityAlert(Base):
-    """One alert per flagged prediction, triaged by the company's analysts."""
+    """One alert per flagged prediction, triaged by analysts."""
 
     __tablename__ = "security_alerts"
 
     id = Column(Integer, primary_key=True, index=True)
 
-    company_id = Column(
-        Integer, ForeignKey("companies.id"), nullable=False, index=True
-    )
     factory_id = Column(
         Integer, ForeignKey("factories.id"), nullable=False, index=True
     )

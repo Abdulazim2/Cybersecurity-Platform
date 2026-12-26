@@ -115,7 +115,6 @@ class FactorySensorDashboardResponse(BaseModel):
     factory_id: int
     factory_name: str
     factory_location: str | None = None
-    company_id: int
     factory_is_active: bool
 
     total_sensors: int
@@ -151,7 +150,6 @@ class FactorySensorDashboardDetailResponse(BaseModel):
     factory_id: int
     factory_name: str
     factory_location: str | None = None
-    company_id: int
     factory_is_active: bool
 
     total_sensors: int

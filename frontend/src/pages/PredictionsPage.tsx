@@ -249,13 +249,6 @@ export default function PredictionsPage({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
             <div>
-              <p className="text-xs text-[#82909C]">Company ID</p>
-              <p className="mt-1 text-sm text-[#263746]">
-                {selectedPrediction.company_id}
-              </p>
-            </div>
-
-            <div>
               <p className="text-xs text-[#82909C]">Factory ID</p>
               <p className="mt-1 text-sm text-[#263746]">
                 {selectedPrediction.factory_id}

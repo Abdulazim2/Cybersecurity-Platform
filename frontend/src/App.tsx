@@ -9,7 +9,6 @@ import Login from './pages/Login'
 import api, { clearAccessToken, getAccessToken, onSessionExpired } from './services/api'
 import { getNotificationsEnabled, setNotificationsEnabled } from './utils/preferences'
 import type {
-  CompanyItem,
   CurrentUser,
   DashboardStatistics,
   FactoryItem,
@@ -73,8 +72,6 @@ function App() {
   const [networkEventsLoading, setNetworkEventsLoading] = useState(true)
   const [predictions, setPredictions] = useState<Prediction[]>([])
   const [factories, setFactories] = useState<FactoryItem[]>([])
-  const [companies, setCompanies] = useState<CompanyItem[]>([])
-  const [companiesError, setCompaniesError] = useState('')
   const [users, setUsers] = useState<UserItem[]>([])
   const [uploadedDatasets, setUploadedDatasets] = useState<UploadedDataset[]>([])
   const [datasetsLoading, setDatasetsLoading] = useState(true)
@@ -159,29 +156,6 @@ function App() {
 
     void checkAuth()
   }, [])
-
-  // Load companies for Super Admin factory and user management
-  useEffect(() => {
-    if (!isAuthenticated || currentUser?.role_name !== 'Super Admin') return
-
-    const loadCompanies = async () => {
-      try {
-        const response = await api.get<CompanyItem[]>('/companies/')
-        setCompanies(response.data)
-        setCompaniesError('')
-      } catch (error) {
-        console.error('Failed to load companies:', error)
-        setCompaniesError('Could not load companies.')
-      }
-    }
-
-    void loadCompanies()
-
-    return () => {
-      setCompanies([])
-      setCompaniesError('')
-    }
-  }, [isAuthenticated, currentUser?.role_name])
 
   // Load notifications and unread count (only while alerts are enabled)
   useEffect(() => {
@@ -422,8 +396,6 @@ function App() {
           <FactoriesPage
             factories={factories}
             setFactories={setFactories}
-            companies={companies}
-            companiesError={companiesError}
             currentUser={currentUser}
           />
         )
@@ -444,7 +416,6 @@ function App() {
           <UsersPage
             users={users}
             setUsers={setUsers}
-            companies={companies}
             currentUser={currentUser}
           />
         )

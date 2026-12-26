@@ -165,7 +165,7 @@ def upload(client, data):
         "/data-upload/",
         headers=make_headers(data["admin_id"]),
         data={
-            "factory_id": str(data["company1_factory_id"]),
+            "factory_id": str(data["factory_id"]),
             "dataset_type": "traffic_logs",
         },
         files={
@@ -184,7 +184,7 @@ def test_upload_stores_tokens_when_enabled(test_environment, enabled):
 
     assert uploaded["pseudonymized"] is True
     assert record["source_ip"] == Pseudonymizer(
-        KEY, data["company1_id"]
+        KEY, data["company_id"]
     ).token("ip", "10.0.0.5")
     assert TOKEN.match(record["destination_ip"])
     assert record["destination_port"] == 502
@@ -241,11 +241,15 @@ def test_lookup_errors(test_environment, enabled, monkeypatch):
     )
     assert invalid.status_code == 422
 
-    no_company = client.post(
-        "/privacy/pseudonym", json={"kind": "ip", "value": "10.0.0.5"},
+    chosen_company = client.post(
+        "/privacy/pseudonym",
+        json={
+            "kind": "ip", "value": "10.0.0.5",
+            "company_id": data["company_id"],
+        },
         headers=make_headers(data["super_admin_id"]),
     )
-    assert no_company.status_code == 422
+    assert chosen_company.status_code == 422
 
     monkeypatch.setattr(config, "PSEUDONYMIZATION_KEY", None)
     off = client.post(
@@ -255,20 +259,17 @@ def test_lookup_errors(test_environment, enabled, monkeypatch):
     assert off.status_code == 409
 
 
-def test_super_admin_lookup_per_company(test_environment, enabled):
+def test_super_admin_can_look_up_tokens(test_environment, enabled):
     client, data = test_environment
 
     response = client.post(
         "/privacy/pseudonym",
-        json={
-            "kind": "user", "value": "ops",
-            "company_id": data["company2_id"],
-        },
+        json={"kind": "user", "value": "ops"},
         headers=make_headers(data["super_admin_id"]),
     )
 
     assert response.json()["token"] == Pseudonymizer(
-        KEY, data["company2_id"]
+        KEY, data["company_id"]
     ).token("user", "ops")
 
 

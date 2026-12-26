@@ -13,7 +13,6 @@ AlertSeverity = Literal["critical", "warning"]
 
 class AlertSummary(BaseModel):
     id: int
-    company_id: int
     factory_id: int
     factory_name: str
     prediction_id: int

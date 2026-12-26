@@ -3,19 +3,17 @@ import type { Dispatch, SetStateAction } from 'react'
 
 import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
-import type { CompanyItem, CurrentUser, RoleItem, UserItem } from '../types'
+import type { CurrentUser, RoleItem, UserItem } from '../types'
 
 type UsersPageProps = {
   users: UserItem[]
   setUsers: Dispatch<SetStateAction<UserItem[]>>
-  companies: CompanyItem[]
   currentUser: CurrentUser | null
 }
 
 export default function UsersPage({
   users,
   setUsers,
-  companies,
   currentUser,
 }: UsersPageProps) {
   const [roles, setRoles] = useState<RoleItem[]>([])
@@ -31,7 +29,6 @@ export default function UsersPage({
   const [userEmail, setUserEmail] = useState('')
   const [userPassword, setUserPassword] = useState('')
   const [userRoleId, setUserRoleId] = useState('')
-  const [userCompanyId, setUserCompanyId] = useState('')
 
   // Load users and roles while this page is open.
   useEffect(() => {
@@ -73,7 +70,6 @@ export default function UsersPage({
     setUserEmail('')
     setUserPassword('')
     setUserRoleId('')
-    setUserCompanyId('')
     setUsersError('')
     setUsersMessage('')
     setUserFormOpen(true)
@@ -86,7 +82,6 @@ export default function UsersPage({
     setUserEmail(user.email)
     setUserPassword('')
     setUserRoleId(String(user.role_id))
-    setUserCompanyId(String(user.company_id))
     setUsersError('')
     setUsersMessage('')
     setUserFormOpen(true)
@@ -115,14 +110,6 @@ export default function UsersPage({
 
     if (!editingUser && password.length < 8) {
       setUsersError('Password must contain at least 8 characters.')
-      return
-    }
-
-    if (
-      currentUser?.role_name === 'Super Admin' &&
-      !userCompanyId
-    ) {
-      setUsersError('Please select a company.')
       return
     }
 
@@ -162,10 +149,6 @@ export default function UsersPage({
           email,
           password,
           role_id: Number(userRoleId),
-          company_id:
-            currentUser?.role_name === 'Super Admin'
-              ? Number(userCompanyId)
-              : currentUser?.company_id,
         })
 
         setUsersMessage('User created successfully.')
@@ -178,7 +161,6 @@ export default function UsersPage({
       setUserEmail('')
       setUserPassword('')
       setUserRoleId('')
-      setUserCompanyId('')
 
       const response = await api.get<UserItem[]>('/users/')
       setUsers(response.data)
@@ -329,7 +311,6 @@ export default function UsersPage({
                   <th className="px-5 py-4 font-medium">Username</th>
                   <th className="px-5 py-4 font-medium">Email</th>
                   <th className="px-5 py-4 font-medium">Role</th>
-                  <th className="px-5 py-4 font-medium">Company ID</th>
                   <th className="px-5 py-4 font-medium">Status</th>
                   {(currentUser?.role_name === 'Admin' ||
                     currentUser?.role_name === 'Super Admin') && (
@@ -373,10 +354,6 @@ export default function UsersPage({
 
                         <td className="px-5 py-4 text-[#53616E]">
                           {userRole?.name || 'Unknown Role'}
-                        </td>
-
-                        <td className="px-5 py-4 text-[#53616E]">
-                          {user.company_id}
                         </td>
 
                         <td className="px-5 py-4">
@@ -546,30 +523,6 @@ export default function UsersPage({
                   ))}
               </select>
             </div>
-
-            {!editingUser &&
-              currentUser?.role_name === 'Super Admin' && (
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-[#53616E]">
-                    Company
-                  </label>
-                  <select
-                    value={userCompanyId}
-                    onChange={(e) =>
-                      setUserCompanyId(e.target.value)
-                    }
-                    required
-                    className="w-full rounded-md border border-[#DDE3E8] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#45677D]"
-                  >
-                    <option value="">Select a company</option>
-                    {companies.map((company) => (
-                      <option key={company.id} value={company.id}>
-                        {company.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
             <div className="flex items-end gap-3 sm:col-span-2">
               <button

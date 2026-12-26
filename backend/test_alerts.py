@@ -1,5 +1,5 @@
 """Tests for alert triage: creation with predictions, the status workflow,
-the audit trail, company scoping, analyst feedback and risk."""
+the audit trail, analyst feedback and risk."""
 
 import pytest
 
@@ -15,19 +15,15 @@ from test_rbac import (  # noqa: F401
 )
 
 
-def flag(data, label="attack", confidence=0.9, company="company1"):
+def flag(data, label="attack", confidence=0.9, factory="factory_id"):
     """Save a prediction through the real pipeline; return its alert id."""
 
     db = TestingSessionLocal()
 
     try:
         dataset = UploadedDataset(
-            company_id=data[f"{company}_id"],
-            factory_id=data[f"{company}_factory_id"],
-            uploaded_by=(
-                data["admin_id"] if company == "company1"
-                else data["foreign_user_id"]
-            ),
+            factory_id=data[factory],
+            uploaded_by=data["admin_id"],
             dataset_type="traffic_logs",
             filename="flows.csv",
             records_count=1,
@@ -77,7 +73,7 @@ def factory_risk(client, data):
 
     return next(
         item["score"] for item in overview["factories"]
-        if item["factory_id"] == data["company1_factory_id"]
+        if item["factory_id"] == data["factory_id"]
     )
 
 
@@ -121,7 +117,6 @@ def test_list_filters_and_counts(test_environment):
 
     attack_id = flag(data, "attack")
     flag(data, "suspicious")
-    flag(data, "attack", company="company2")
 
     response = client.get("/alerts/", headers=headers)
 
@@ -221,20 +216,17 @@ def test_note_length_is_limited(test_environment):
     assert response.status_code == 422
 
 
-def test_other_company_alerts_are_hidden(test_environment):
+def test_every_role_sees_alerts_of_every_factory(test_environment):
     client, data = test_environment
-    foreign_id = flag(data, company="company2")
+    alert_id = flag(data, factory="second_factory_id")
 
-    assert client.get(
-        f"/alerts/{foreign_id}", headers=make_headers(data["analyst_id"])
-    ).status_code == 404
+    for user in ("admin_id", "analyst_id", "super_admin_id"):
+        assert client.get(
+            f"/alerts/{alert_id}", headers=make_headers(data[user])
+        ).status_code == 200
+
     assert patch(
-        client, data["admin_id"], foreign_id, "acknowledged"
-    ).status_code == 404
-
-    # Super Admin sees every company.
-    assert client.get(
-        f"/alerts/{foreign_id}", headers=make_headers(data["super_admin_id"])
+        client, data["admin_id"], alert_id, "acknowledged"
     ).status_code == 200
 
 

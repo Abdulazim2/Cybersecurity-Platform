@@ -3,7 +3,6 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database.connection import Base
-from app.models.company import Company
 from app.models.factory import Factory
 from app.models.factory_sensor import FactorySensor
 
@@ -22,14 +21,9 @@ def test_factory_sensor_creation():
 
     db = TestingSession()
 
-    company = Company(name="Sensor Test Company")
-    db.add(company)
-    db.flush()
-
     factory = Factory(
         name="Sensor Test Factory",
         location="Cairo",
-        company_id=company.id
     )
 
     db.add(factory)

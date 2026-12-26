@@ -21,15 +21,14 @@ from test_rbac import (  # noqa: F401
 )
 
 
-def seed_network_events(data, count, company_key="company1"):
+def seed_network_events(data, count, factory_key="factory_id"):
     db = TestingSessionLocal()
     base = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
     try:
         for index in range(count):
             db.add(NetworkEvent(
-                company_id=data[f"{company_key}_id"],
-                factory_id=data[f"{company_key}_factory_id"],
+                factory_id=data[factory_key],
                 source_ip=f"10.0.0.{index}",
                 destination_ip="10.0.1.1",
                 protocol="TCP",
@@ -54,7 +53,6 @@ def seed_notifications(data, count, user_key="admin_id"):
 
         for index in range(count):
             notification = Notification(
-                company_id=user.company_id,
                 title=f"Alert {index}",
                 message="Test alert",
                 notification_type="warning",
@@ -98,17 +96,16 @@ def test_network_events_are_paginated_with_total(test_environment):
     assert times == sorted(times, reverse=True)
 
 
-def test_pagination_total_respects_company_scope(test_environment):
+def test_pagination_total_counts_every_factory(test_environment):
     client, data = test_environment
-    seed_network_events(data, 4, company_key="company1")
-    seed_network_events(data, 5, company_key="company2")
+    seed_network_events(data, 4)
+    seed_network_events(data, 5, factory_key="second_factory_id")
 
     response = client.get(
         "/network-events/", headers=make_headers(data["admin_id"])
     )
 
-    assert response.headers["X-Total-Count"] == "4"
-    assert {e["company_id"] for e in response.json()} == {data["company1_id"]}
+    assert response.headers["X-Total-Count"] == "9"
 
 
 @pytest.mark.parametrize("query", [
@@ -149,7 +146,7 @@ def test_predictions_are_paginated(test_environment):
 
     try:
         dataset = create_rbac_test_dataset(
-            db, data["company1_id"], data["company1_factory_id"],
+            db, data["factory_id"],
             data["admin_id"]
         )
         for _ in range(3):
@@ -192,7 +189,7 @@ def test_dataset_list_returns_metadata_without_records(test_environment):
     try:
         for index in range(3):
             create_rbac_test_dataset(
-                db, data["company1_id"], data["company1_factory_id"],
+                db, data["factory_id"],
                 data["admin_id"], filename=f"file{index}.csv"
             )
 
@@ -218,7 +215,7 @@ def test_dataset_list_does_not_load_records_column(test_environment):
 
     try:
         create_rbac_test_dataset(
-            db, data["company1_id"], data["company1_factory_id"],
+            db, data["factory_id"],
             data["admin_id"]
         )
 

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import (
     get_current_user,
     get_db,
-    is_super_admin,
     require_role
 )
 from app.models.factory import Factory
@@ -50,15 +49,9 @@ def predict_dataset_record(
         require_role("Admin", "Security Analyst")
     )
 ):
-    # Find the dataset within the user's allowed company scope.
     query = db.query(UploadedDataset).filter(
         UploadedDataset.id == request.dataset_id
     )
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            UploadedDataset.company_id == current_user.company_id
-        )
 
     dataset = query.first()
 
@@ -68,12 +61,11 @@ def predict_dataset_record(
             detail="Dataset not found"
         )
 
-    # The dataset must belong to an existing factory of the same company.
+    # The dataset must belong to an existing factory.
     # Inactive factories are allowed on purpose: historical datasets stay
     # available for security analysis and forensic investigation.
     factory = db.query(Factory).filter(
-        Factory.id == dataset.factory_id,
-        Factory.company_id == dataset.company_id
+        Factory.id == dataset.factory_id
     ).first()
 
     if factory is None:
@@ -149,7 +141,7 @@ def predict_dataset_record(
             detail="ML inference returned an invalid result"
         )
 
-    # Company, factory and dataset IDs come from the dataset row,
+    # Factory and dataset IDs come from the dataset row,
     # never from the request.
     prediction_data = PredictionCreate(
         uploaded_dataset_id=dataset.id,

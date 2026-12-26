@@ -12,7 +12,6 @@ from app.database.connection import Base
 import app.database.init_db
 
 from app.core.dependencies import get_db, get_current_user
-from app.models.company import Company
 from app.models.role import Role
 from app.models.user import User
 from app.models.notification import Notification, NotificationRead
@@ -37,23 +36,12 @@ def notification_api():
 
     db = TestingSessionLocal()
 
-    # Create two companies and one role.
-    company_a = Company(
-        name="Notification Test Company A",
-        industry="Technology"
-    )
-
-    company_b = Company(
-        name="Notification Test Company B",
-        industry="Manufacturing"
-    )
-
     role = Role(
         name="Notification Test Analyst",
         description="Test role"
     )
 
-    db.add_all([company_a, company_b, role])
+    db.add(role)
     db.commit()
 
     # All users were created before the test notification.
@@ -64,7 +52,6 @@ def notification_api():
         username="notification_user_1",
         email="notification1@test.com",
         hashed_password="test_hash",
-        company_id=company_a.id,
         role_id=role.id,
         is_active=True,
         created_at=account_date
@@ -74,7 +61,6 @@ def notification_api():
         username="notification_user_2",
         email="notification2@test.com",
         hashed_password="test_hash",
-        company_id=company_a.id,
         role_id=role.id,
         is_active=True,
         created_at=account_date
@@ -84,7 +70,6 @@ def notification_api():
         username="notification_user_3",
         email="notification3@test.com",
         hashed_password="test_hash",
-        company_id=company_b.id,
         role_id=role.id,
         is_active=True,
         created_at=account_date
@@ -94,7 +79,6 @@ def notification_api():
     db.commit()
 
     notification = Notification(
-        company_id=company_a.id,
         title="Shared Security Alert",
         message="Suspicious activity detected.",
         notification_type="warning",
@@ -230,32 +214,20 @@ def test_mark_notification_read_twice_does_not_duplicate(notification_api):
     assert len(records) == 1
 
 
-def test_company_isolation(notification_api):
+def test_notification_is_shared_with_every_user(notification_api):
     client = notification_api["client"]
     state = notification_api["state"]
-    user3 = notification_api["user3"]
     notification = notification_api["notification"]
 
-    # User 3 belongs to another company.
-    state["current_user"] = user3
+    for user in ("user1", "user2", "user3"):
+        state["current_user"] = notification_api[user]
 
-    response = client.get("/notifications/")
+        listed = client.get("/notifications/").json()
 
-    assert response.status_code == 200
-    assert response.json() == []
+        assert [item["id"] for item in listed] == [notification.id]
 
-    response = client.get("/notifications/unread-count")
 
-    assert response.status_code == 200
-    assert response.json()["unread_count"] == 0
-
-    response = client.patch(
-        f"/notifications/{notification.id}/read"
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Notification not found"
-def test_super_admin_can_see_notifications_from_all_companies(notification_api):
+def test_super_admin_can_see_notifications(notification_api):
     client = notification_api["client"]
     state = notification_api["state"]
     db = notification_api["db"]
@@ -276,7 +248,6 @@ def test_super_admin_can_see_notifications_from_all_companies(notification_api):
         username="notification_super_admin",
         email="superadmin_notification@test.com",
         hashed_password="test_hash",
-        company_id=user3.company_id,
         role_id=super_admin_role.id,
         is_active=True,
         created_at=datetime(2025, 1, 1)
@@ -286,20 +257,19 @@ def test_super_admin_can_see_notifications_from_all_companies(notification_api):
     db.commit()
     db.refresh(super_admin)
 
-    # Create a notification for Company B.
-    company_b_notification = Notification(
-        company_id=user3.company_id,
-        title="Company B Security Alert",
-        message="Security event detected in Company B.",
+    # Create a second notification.
+    second_notification = Notification(
+        title="Second Security Alert",
+        message="Security event detected.",
         notification_type="warning",
         created_at=datetime(2026, 2, 1)
     )
 
-    db.add(company_b_notification)
+    db.add(second_notification)
     db.commit()
-    db.refresh(company_b_notification)
+    db.refresh(second_notification)
 
-    # Super Admin should see notifications from both companies.
+    # Super Admin should see both notifications.
     state["current_user"] = super_admin
 
     response = client.get("/notifications/")
@@ -311,7 +281,7 @@ def test_super_admin_can_see_notifications_from_all_companies(notification_api):
     }
 
     assert notification_api["notification"].id in notification_ids
-    assert company_b_notification.id in notification_ids
+    assert second_notification.id in notification_ids
 
 
 def test_user_cannot_see_notifications_created_before_account(notification_api):
@@ -325,7 +295,6 @@ def test_user_cannot_see_notifications_created_before_account(notification_api):
         username="notification_new_user",
         email="new_notification_user@test.com",
         hashed_password="test_hash",
-        company_id=user1.company_id,
         role_id=user1.role_id,
         is_active=True,
         created_at=datetime(2026, 6, 1)
@@ -337,7 +306,6 @@ def test_user_cannot_see_notifications_created_before_account(notification_api):
 
     # Create an old notification.
     old_notification = Notification(
-        company_id=user1.company_id,
         title="Old Security Alert",
         message="This notification is older than the account.",
         notification_type="info",
@@ -346,7 +314,6 @@ def test_user_cannot_see_notifications_created_before_account(notification_api):
 
     # Create a notification after account creation.
     new_notification = Notification(
-        company_id=user1.company_id,
         title="New Security Alert",
         message="This notification was created after the account.",
         notification_type="warning",

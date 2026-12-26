@@ -10,7 +10,7 @@ type PrivacyStatus = {
 }
 
 type PrivacyPanelProps = {
-  // Only company admins can compute tokens (the endpoint enforces it).
+  // Only admins can compute tokens (the endpoint enforces it).
   canLookup: boolean
 }
 

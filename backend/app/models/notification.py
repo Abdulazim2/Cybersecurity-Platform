@@ -22,13 +22,6 @@ class Notification(Base):
         index=True
     )
 
-    company_id = Column(
-        Integer,
-        ForeignKey("companies.id"),
-        nullable=False,
-        index=True
-    )
-
     prediction_id = Column(
         Integer,
         ForeignKey("predictions.id"),

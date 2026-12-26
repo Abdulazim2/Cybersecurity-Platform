@@ -1,23 +1,20 @@
 import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
+import { MAX_ACTIVE_FACTORIES } from '../constants'
 import api from '../services/api'
-import type { CompanyItem, CurrentUser, FactoryItem } from '../types'
+import type { CurrentUser, FactoryItem } from '../types'
 import FactoryComparisonPanel from '../components/FactoryComparisonPanel'
 
 type FactoriesPageProps = {
   factories: FactoryItem[]
   setFactories: Dispatch<SetStateAction<FactoryItem[]>>
-  companies: CompanyItem[]
-  companiesError: string
   currentUser: CurrentUser | null
 }
 
 export default function FactoriesPage({
   factories,
   setFactories,
-  companies,
-  companiesError,
   currentUser,
 }: FactoriesPageProps) {
   const [factorySearch, setFactorySearch] = useState('')
@@ -25,13 +22,12 @@ export default function FactoriesPage({
   const [editingFactory, setEditingFactory] = useState<FactoryItem | null>(null)
   const [factoryName, setFactoryName] = useState('')
   const [factoryLocation, setFactoryLocation] = useState('')
-  const [factoryCompanyId, setFactoryCompanyId] = useState('')
   const [factoriesLoading, setFactoriesLoading] = useState(false)
   const [factorySaving, setFactorySaving] = useState(false)
   const [factoryError, setFactoryError] = useState('')
   const [factoryMessage, setFactoryMessage] = useState('')
 
-  const visibleFactoryError = factoryError || companiesError
+  const factoryLimitReached = factories.length >= MAX_ACTIVE_FACTORIES
 
   // Refresh factories from backend
   const loadFactories = async () => {
@@ -54,7 +50,6 @@ export default function FactoriesPage({
     setEditingFactory(null)
     setFactoryName('')
     setFactoryLocation('')
-    setFactoryCompanyId('')
     setFactoryError('')
     setFactoryMessage('')
     setFactoryFormOpen(true)
@@ -65,7 +60,6 @@ export default function FactoriesPage({
     setEditingFactory(factory)
     setFactoryName(factory.name)
     setFactoryLocation(factory.location ?? '')
-    setFactoryCompanyId(String(factory.company_id))
     setFactoryError('')
     setFactoryMessage('')
     setFactoryFormOpen(true)
@@ -77,15 +71,6 @@ export default function FactoriesPage({
 
     if (trimmedName.length < 2) {
       setFactoryError('Factory name must contain at least 2 characters.')
-      return
-    }
-
-    if (
-      currentUser?.role_name === 'Super Admin' &&
-      !editingFactory &&
-      !factoryCompanyId
-    ) {
-      setFactoryError('Please select a company.')
       return
     }
 
@@ -103,12 +88,7 @@ export default function FactoriesPage({
         await api.put(`/factories/${editingFactory.id}`, payload)
         setFactoryMessage('Factory updated successfully.')
       } else {
-        await api.post('/factories/', {
-          ...payload,
-          ...(currentUser?.role_name === 'Super Admin'
-            ? { company_id: Number(factoryCompanyId) }
-            : {}),
-        })
+        await api.post('/factories/', payload)
         setFactoryMessage('Factory created successfully.')
       }
 
@@ -116,7 +96,6 @@ export default function FactoriesPage({
       setEditingFactory(null)
       setFactoryName('')
       setFactoryLocation('')
-      setFactoryCompanyId('')
 
       await loadFactories()
     } catch (error: any) {
@@ -172,7 +151,13 @@ export default function FactoriesPage({
           currentUser?.role_name === 'Super Admin') && (
           <button
             onClick={openFactoryForm}
-            className="rounded-md bg-[#24485F] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#19394E]"
+            disabled={factoryLimitReached}
+            title={
+              factoryLimitReached
+                ? `Limit of ${MAX_ACTIVE_FACTORIES} active factories reached`
+                : undefined
+            }
+            className="rounded-md bg-[#24485F] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#19394E] disabled:cursor-not-allowed disabled:opacity-50"
           >
             + Add Factory
           </button>
@@ -185,7 +170,7 @@ export default function FactoriesPage({
             Active Factories
           </p>
           <p className="mt-3 text-3xl font-semibold">
-            {factories.length}
+            {factories.length} / {MAX_ACTIVE_FACTORIES}
           </p>
         </div>
 
@@ -207,9 +192,9 @@ export default function FactoriesPage({
         </div>
       )}
 
-      {visibleFactoryError && (
+      {factoryError && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {visibleFactoryError}
+          {factoryError}
         </div>
       )}
 
@@ -243,29 +228,6 @@ export default function FactoriesPage({
                 className="w-full rounded-md border border-[#DDE3E8] px-3 py-2.5 text-sm outline-none focus:border-[#45677D]"
               />
             </div>
-
-            {currentUser?.role_name === 'Super Admin' &&
-              !editingFactory && (
-                <div className="md:col-span-2">
-                  <label className="mb-2 block text-sm font-medium text-[#53616E]">
-                    Company
-                  </label>
-                  <select
-                    value={factoryCompanyId}
-                    onChange={(e) =>
-                      setFactoryCompanyId(e.target.value)
-                    }
-                    className="w-full rounded-md border border-[#DDE3E8] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#45677D]"
-                  >
-                    <option value="">Select a company</option>
-                    {companies.map((company) => (
-                      <option key={company.id} value={company.id}>
-                        {company.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
           </div>
 
           <div className="mt-5 flex gap-2">
@@ -324,7 +286,6 @@ export default function FactoriesPage({
                 <tr className="text-xs text-[#82909C]">
                   <th className="px-5 py-4 font-medium">Factory</th>
                   <th className="px-5 py-4 font-medium">Location</th>
-                  <th className="px-5 py-4 font-medium">Company ID</th>
                   {(currentUser?.role_name === 'Admin' ||
                     currentUser?.role_name === 'Super Admin') && (
                     <th className="px-5 py-4 font-medium">Actions</th>
@@ -349,9 +310,6 @@ export default function FactoriesPage({
                       </td>
                       <td className="px-5 py-4 text-[#53616E]">
                         {factory.location || 'Not specified'}
-                      </td>
-                      <td className="px-5 py-4 text-[#53616E]">
-                        {factory.company_id}
                       </td>
 
                       {(currentUser?.role_name === 'Admin' ||

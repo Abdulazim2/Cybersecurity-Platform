@@ -161,7 +161,7 @@ def store_batch(
     now = now or datetime.now(timezone.utc)
     window_start = now.replace(minute=0, second=0, microsecond=0)
 
-    pseudonymizer = get_pseudonymizer(factory.company_id)
+    pseudonymizer = get_pseudonymizer(db)
 
     if pseudonymizer is not None:
         records = pseudonymizer.records(records, sensor.data_type)
@@ -185,7 +185,6 @@ def store_batch(
 
     if dataset is None:
         dataset = UploadedDataset(
-            company_id=factory.company_id,
             factory_id=factory.id,
             uploaded_by=None,
             dataset_type=sensor.data_type,

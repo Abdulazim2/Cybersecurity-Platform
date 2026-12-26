@@ -1,6 +1,6 @@
-"""Risk scoring: one transparent formula for events, factories and the company.
+"""Risk scoring: one transparent formula for events, factories and the platform.
 
-The proposal requires a risk score per event, per factory and per company,
+The proposal requires a risk score per event, per factory and overall,
 combining the outputs of the four detection models (traffic, IoT, system
 logs, authorization logs). The rules are deliberately simple so an analyst
 can recompute any score by hand:
@@ -14,7 +14,7 @@ can recompute any score by hand:
 4. Factory risk combines the data types as independent evidence:
    1 - product(1 - type_risk). Two models flagging the same factory
    raise its risk above either one alone.
-5. Company risk is the highest factory risk: the company is only as
+5. Overall risk is the highest factory risk: the platform is only as
    safe as its most exposed factory.
 
 Detections an analyst marked as a false positive carry no risk.
@@ -123,24 +123,15 @@ def combine_independent(scores) -> float:
 
 def get_risk_overview(
     db: Session,
-    company_id: int | None,
     window_hours: int = DEFAULT_WINDOW_HOURS,
     now: datetime | None = None,
 ) -> dict:
-    """Risk per factory and for the company over the recent window.
-
-    company_id=None covers every company (Super Admin view).
-    """
+    """Risk per factory and overall, over the recent window."""
 
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=window_hours)
 
     factories_query = db.query(Factory).filter(Factory.is_active.is_(True))
-
-    if company_id is not None:
-        factories_query = factories_query.filter(
-            Factory.company_id == company_id
-        )
 
     factories = factories_query.order_by(Factory.id).all()
 
@@ -172,16 +163,10 @@ def get_risk_overview(
         )
     )
 
-    if company_id is not None:
-        predictions_query = predictions_query.filter(
-            Prediction.company_id == company_id
-        )
-
     per_factory: dict[int, dict] = {
         factory.id: {
             "factory_id": factory.id,
             "factory_name": factory.name,
-            "company_id": factory.company_id,
             "attacks": 0,
             "suspicious": 0,
             "last_detection_at": None,
@@ -236,7 +221,7 @@ def get_risk_overview(
         key=lambda item: (-item["score"], item["factory_name"].lower())
     )
 
-    company_score = max(
+    overall_score = max(
         (item["score"] for item in factory_results), default=0.0
     )
 
@@ -244,9 +229,9 @@ def get_risk_overview(
         "generated_at": now,
         "window_hours": window_hours,
         "half_life_hours": RISK_HALF_LIFE_HOURS,
-        "company": {
-            "score": company_score,
-            "level": risk_level(company_score),
+        "overall": {
+            "score": overall_score,
+            "level": risk_level(overall_score),
             "factories": len(factory_results),
             "factories_at_risk": sum(
                 1 for item in factory_results

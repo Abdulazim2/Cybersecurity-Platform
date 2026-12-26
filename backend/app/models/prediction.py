@@ -21,13 +21,6 @@ class Prediction(Base):
         index=True
     )
 
-    company_id = Column(
-        Integer,
-        ForeignKey("companies.id"),
-        nullable=False,
-        index=True
-    )
-
     factory_id = Column(
         Integer,
         ForeignKey("factories.id"),

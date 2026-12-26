@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict
 
 class NotificationResponse(BaseModel):
     id: int
-    company_id: int
     prediction_id: int | None
 
     title: str

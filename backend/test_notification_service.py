@@ -5,9 +5,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database.connection import Base
 import app.database.init_db
-from app.models.company import Company
 from app.models.notification import Notification
-from app.services.notification_service import create_company_notification
+from app.services.notification_service import create_notification
 
 
 @pytest.fixture
@@ -32,31 +31,14 @@ def db():
     engine.dispose()
 
 
-def create_test_company(db):
-    company = Company(
-        name="Test Notification Company",
-        industry="Technology"
-    )
-
-    db.add(company)
-    db.commit()
-    db.refresh(company)
-
-    return company
-
-
-def test_create_company_notification(db):
-    company = create_test_company(db)
-
-    notification = create_company_notification(
+def test_create_notification(db):
+    notification = create_notification(
         db=db,
-        company_id=company.id,
         title="Test Security Alert",
         message="A suspicious activity was detected."
     )
 
     assert notification.id is not None
-    assert notification.company_id == company.id
     assert notification.title == "Test Security Alert"
     assert notification.notification_type == "info"
 
@@ -78,27 +60,20 @@ def test_create_company_notification(db):
 
 
 def test_create_critical_notification(db):
-    company = create_test_company(db)
-
-    notification = create_company_notification(
+    notification = create_notification(
         db=db,
-        company_id=company.id,
         title="Critical Security Threat",
         message="A malicious attack was detected.",
         notification_type="critical"
     )
 
     assert notification.notification_type == "critical"
-    assert notification.company_id == company.id
     assert notification.id is not None
 
 
 def test_notification_rollback(db):
-    company = create_test_company(db)
-
-    notification = create_company_notification(
+    notification = create_notification(
         db=db,
-        company_id=company.id,
         title="Temporary Alert",
         message="This notification will be rolled back."
     )

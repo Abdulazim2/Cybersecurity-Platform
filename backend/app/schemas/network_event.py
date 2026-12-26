@@ -49,7 +49,6 @@ class NetworkEventCreate(BaseModel):
 
 class NetworkEventResponse(BaseModel):
     id: int
-    company_id: int
     factory_id: int
 
     source_ip: str

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, defer
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.services.pseudonymization import get_pseudonymizer
-from app.core.dependencies import get_db, require_role, is_super_admin
+from app.core.dependencies import get_db, require_role
 from app.core.pagination import Pagination, paginate, pagination_params
 from app.models.user import User
 from app.models.factory import Factory
@@ -19,23 +19,14 @@ router = APIRouter(
 
 def get_target_factory(
     factory_id: int,
-    db: Session,
-    current_user: User
+    db: Session
 ):
-    """
-    Super Admin can access factories across all companies.
-    Other users can access active factories in their own company only.
-    """
+    """Return the active factory, or 404."""
 
     query = db.query(Factory).filter(
         Factory.id == factory_id,
         Factory.is_active.is_(True)
     )
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            Factory.company_id == current_user.company_id
-        )
 
     factory = query.first()
 
@@ -46,25 +37,6 @@ def get_target_factory(
         )
 
     return factory
-
-
-def get_dataset_query(
-    db: Session,
-    current_user: User
-):
-    """
-    Return a company-scoped query for normal users,
-    or a global query for Super Admin.
-    """
-
-    query = db.query(UploadedDataset)
-
-    if not is_super_admin(current_user, db):
-        query = query.filter(
-            UploadedDataset.company_id == current_user.company_id
-        )
-
-    return query
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
@@ -81,8 +53,7 @@ async def upload_dataset(
         # 1. Find an active factory that the user is allowed to access.
         factory = get_target_factory(
             factory_id=factory_id,
-            db=db,
-            current_user=current_user
+            db=db
         )
 
         # 2. Read the uploaded file (maximum 10 MB + 1 byte for validation).
@@ -96,16 +67,14 @@ async def upload_dataset(
         )
 
         # 4. Replace identifiers by keyed tokens when a key is configured.
-        pseudonymizer = get_pseudonymizer(factory.company_id)
+        pseudonymizer = get_pseudonymizer(db)
         records = result["records"]
 
         if pseudonymizer is not None:
             records = pseudonymizer.records(records, result["dataset_type"])
 
-        # 5. Always use the factory's company.
-        # This is important for Super Admin uploading to another company.
+        # 5. Build the dataset for the factory.
         uploaded_dataset = UploadedDataset(
-            company_id=factory.company_id,
             factory_id=factory.id,
             uploaded_by=current_user.id,
             dataset_type=result["dataset_type"],
@@ -124,7 +93,6 @@ async def upload_dataset(
         return {
             "message": "Dataset uploaded and saved successfully",
             "dataset_id": uploaded_dataset.id,
-            "company_id": uploaded_dataset.company_id,
             "factory_id": uploaded_dataset.factory_id,
             "factory_name": factory.name,
             "uploaded_by": uploaded_dataset.uploaded_by,
@@ -170,10 +138,7 @@ def get_uploaded_datasets(
 ):
     # The list shows metadata only: never load the (large) records
     # and columns JSON of every dataset.
-    query = get_dataset_query(
-        db=db,
-        current_user=current_user
-    ).options(
+    query = db.query(UploadedDataset).options(
         defer(UploadedDataset.records),
         defer(UploadedDataset.columns)
     ).order_by(
@@ -186,7 +151,6 @@ def get_uploaded_datasets(
     return [
         {
             "dataset_id": dataset.id,
-            "company_id": dataset.company_id,
             "factory_id": dataset.factory_id,
             "uploaded_by": dataset.uploaded_by,
             "dataset_type": dataset.dataset_type,
@@ -208,10 +172,7 @@ def get_uploaded_dataset(
         require_role("Admin", "Security Analyst")
     )
 ):
-    dataset = get_dataset_query(
-        db=db,
-        current_user=current_user
-    ).filter(
+    dataset = db.query(UploadedDataset).filter(
         UploadedDataset.id == dataset_id
     ).first()
 
@@ -223,7 +184,6 @@ def get_uploaded_dataset(
 
     return {
         "dataset_id": dataset.id,
-        "company_id": dataset.company_id,
         "factory_id": dataset.factory_id,
         "uploaded_by": dataset.uploaded_by,
         "dataset_type": dataset.dataset_type,

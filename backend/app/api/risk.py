@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, is_super_admin, require_role
+from app.core.dependencies import get_db, require_role
 from app.models.user import User
 from app.schemas.risk import (
     FactoryComparisonResponse,
@@ -33,18 +33,9 @@ def read_risk_overview(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("Admin", "Security Analyst")),
 ):
-    """Risk score for every active factory and for the company.
+    """Risk score for every active factory, and overall."""
 
-    Super Admin sees every company; other users see their own.
-    """
-
-    company_id = (
-        None if is_super_admin(current_user, db) else current_user.company_id
-    )
-
-    return get_risk_overview(
-        db=db, company_id=company_id, window_hours=window_hours
-    )
+    return get_risk_overview(db=db, window_hours=window_hours)
 
 
 @router.get("/comparison", response_model=FactoryComparisonResponse)
@@ -60,8 +51,4 @@ def read_factory_comparison(
 ):
     """Compare factories: risk, detections, trend and alert handling."""
 
-    company_id = (
-        None if is_super_admin(current_user, db) else current_user.company_id
-    )
-
-    return get_factory_comparison(db=db, company_id=company_id, days=days)
+    return get_factory_comparison(db=db, days=days)
