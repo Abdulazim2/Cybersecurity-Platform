@@ -3516,7 +3516,7 @@ def test_ml_predict_super_admin_reaches_inference(
 
     received_records = []
 
-    def fake_run_inference(records):
+    def fake_run_inference(records, data_type=None):
         received_records.extend(records)
 
         return [
@@ -3719,7 +3719,7 @@ def make_ml_dataset(factory_id, uploaded_by):
 
 
 def mock_inference(monkeypatch, result=None, error=None, calls=None):
-    def fake_run_inference(records):
+    def fake_run_inference(records, data_type=None):
         if calls is not None:
             calls.append(records)
 

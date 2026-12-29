@@ -17,3 +17,10 @@ PyJWT==2.15.1
 pwdlib[argon2]==0.3.1
 python-multipart==0.0.32
 alembic==1.20.1
+# Trained models. They were saved by scikit-learn 1.6.1; 1.7.2 gives the
+# same scores, and 1.10 cannot open the IoT model. Retest before changing
+# (test_real_models_keep_their_training_scores).
+scikit-learn==1.7.2
+pandas==3.1.2
+numpy==2.6.0
+joblib==1.6.0

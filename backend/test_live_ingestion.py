@@ -261,7 +261,7 @@ def test_new_records_are_analysed(test_environment, monkeypatch):
     client, data = test_environment
     token = connect(client, data)["sensor_token"]
 
-    def fake_model(records):
+    def fake_model(records, data_type=None):
         return [
             {
                 "prediction_label": "attack" if r["packet_count"] > 100 else "normal",
@@ -271,7 +271,7 @@ def test_new_records_are_analysed(test_environment, monkeypatch):
             for r in records
         ]
 
-    monkeypatch.setattr(live_ingestion, "model_is_configured", lambda: True)
+    monkeypatch.setattr(live_ingestion, "model_is_configured", lambda data_type: True)
     monkeypatch.setattr(live_ingestion_service, "run_inference", fake_model)
 
     send(client, token, [flow(0), flow(1)])
@@ -296,10 +296,10 @@ def test_model_failure_keeps_the_data(test_environment, monkeypatch):
     client, data = test_environment
     token = connect(client, data)["sensor_token"]
 
-    def broken(records):
+    def broken(records, data_type=None):
         raise RuntimeError("model crashed")
 
-    monkeypatch.setattr(live_ingestion, "model_is_configured", lambda: True)
+    monkeypatch.setattr(live_ingestion, "model_is_configured", lambda data_type: True)
     monkeypatch.setattr(live_ingestion_service, "run_inference", broken)
 
     assert send(client, token, [flow()]).status_code == 201

@@ -28,6 +28,7 @@ from app.services.data_ingestion_service import (
 )
 from app.services.ml_inference_service import (
     MLModelNotConfiguredError,
+    MLRecordNotSupportedError,
     get_model_adapter,
     run_inference,
     validate_inference_results,
@@ -219,11 +220,18 @@ def store_batch(
     return dataset, start_index
 
 
-def model_is_configured() -> bool:
+def model_is_configured(data_type: str) -> bool:
     try:
-        return get_model_adapter() is not None
+        adapter = get_model_adapter()
     except MLModelNotConfiguredError:
         return False
+
+    if adapter is None:
+        return False
+
+    # Adapters with one model per data type may not cover this one.
+    supports = getattr(adapter, "supports", None)
+    return supports is None or supports(data_type)
 
 
 def analyze_live_records(
@@ -254,9 +262,17 @@ def analyze_live_records(
 
         try:
             results = validate_inference_results(
-                run_inference(records), expected_count=len(records)
+                run_inference(records, dataset.dataset_type),
+                expected_count=len(records),
             )
         except MLModelNotConfiguredError:
+            return 0
+        except MLRecordNotSupportedError as error:
+            # Names columns only, never record values.
+            logger.warning(
+                "Live records of dataset %s were not analysed: %s",
+                dataset_id, error,
+            )
             return 0
         except Exception as error:
             logger.error(
