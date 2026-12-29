@@ -25,6 +25,7 @@ from sklearn.svm import OneClassSVM
 
 from collector import iot_windows
 from app.core import config
+from app.ml.adapters import indushield_adapter
 from app.ml.adapters.indushield_adapter import MODELS, IndushieldAdapter
 from app.ml.model_loader import load_model_file
 from app.ml.traffic_features import Features
@@ -33,6 +34,7 @@ from app.models.prediction import Prediction
 from app.services import ml_inference_service as ml
 from app.services import live_ingestion_service
 from app.services.data_ingestion_service import normalize_records
+from app.services.explanation_service import normalize_explanation
 from app.services.risk_service import classify_label
 from test_rbac import (  # noqa: F401
     TestingSessionLocal,
@@ -303,6 +305,47 @@ def test_system_anomaly_is_a_warning_not_an_attack(adapter):
     assert odd["prediction_label"] == "anomaly"
     assert classify_label(odd["prediction_label"]) == "suspicious"
     assert odd["confidence_score"] == odd["raw_output"]["anomaly_probability"]
+
+
+@pytest.mark.parametrize("label", ["normal", "anomaly"])
+def test_explanation_adds_up_to_the_result(adapter, label):
+    record = BLOCK if label == "normal" else BAD_BLOCK
+    result = adapter.predict([record], data_type="system_logs")[0]
+    explanation = result["explanation"]
+
+    assert result["prediction_label"] == label
+    # SHAP values are for the label given, not always for "anomaly".
+    assert explanation["base_value"] + sum(
+        entry["contribution"] for entry in explanation["contributions"]
+    ) == pytest.approx(result["confidence_score"])
+    assert normalize_explanation(explanation, label)["contributions"]
+
+
+def test_alerts_are_explained_first(adapter, monkeypatch):
+    monkeypatch.setattr(indushield_adapter, "MAX_EXPLAINED", 2)
+    results = adapter.predict(
+        [BLOCK, BLOCK, BAD_BLOCK], data_type="system_logs"
+    )
+
+    assert [bool(result["explanation"]) for result in results] == [
+        True, False, True
+    ]
+    # The right explanation stays with the right record.
+    assert "E7" in {
+        entry["feature"] for entry in results[2]["explanation"]["contributions"]
+        if entry["value"] == 2
+    }
+
+
+def test_failed_explanation_keeps_the_prediction(adapter, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("no explanation")
+
+    monkeypatch.setattr(indushield_adapter.shap, "TreeExplainer", fail)
+    result = adapter.predict([BAD_BLOCK], data_type="system_logs")[0]
+
+    assert result["prediction_label"] == "anomaly"
+    assert result["explanation"] is None
 
 
 @pytest.fixture

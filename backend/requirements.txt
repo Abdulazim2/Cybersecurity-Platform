@@ -24,3 +24,5 @@ scikit-learn==1.7.2
 pandas==3.1.2
 numpy==2.6.0
 joblib==1.6.0
+# Explains the predictions of the two Random Forest models.
+shap==0.54.1

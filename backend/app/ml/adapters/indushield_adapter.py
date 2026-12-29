@@ -13,6 +13,10 @@ the probability that it is an attack.
 System logs (temporary, trained on the public HDFS logs): each record holds
 how often each log event, E1 to E29, appeared in one block. It finds system
 anomalies, which are not proven to be attacks, so its label is "anomaly".
+
+The two classifiers also explain each result with SHAP. The two anomaly
+models do not: SHAP would need a sample of normal records to compare with,
+and their files do not contain one.
 """
 
 import logging
@@ -23,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import shap
 
 from app.core import config
 from app.ml.model_loader import file_sha256, load_model_file
@@ -49,6 +54,10 @@ TRAFFIC_REQUIRED = (
 )
 
 PER_PACKET = "_per_packet"
+
+# Explaining takes a few milliseconds per record, and an upload can hold
+# 50,000. A live batch (500 at most) is always explained in full.
+MAX_EXPLAINED = 500
 
 
 def _is_empty(value: Any) -> bool:
@@ -229,6 +238,44 @@ def label_by_anomaly(frame: pd.DataFrame, bundle: dict) -> list[dict]:
     ]
 
 
+def explain_trees(
+    model: Any, frame: pd.DataFrame, columns: list[int]
+) -> list[dict | None]:
+    """SHAP values of each row, for the class it was given.
+
+    ``columns`` holds that class's position in the model's output. A failed
+    explanation must not cost the prediction, so it is logged and left out.
+    """
+
+    try:
+        explainer = shap.TreeExplainer(model)
+        values = explainer.shap_values(frame, check_additivity=False)
+
+        return [
+            {
+                "method": "shap",
+                "base_value": float(explainer.expected_value[column]),
+                "contributions": [
+                    {
+                        "feature": name,
+                        "value": round(float(value), 4),
+                        "contribution": float(contribution),
+                    }
+                    for name, value, contribution in zip(
+                        frame.columns, row, values[index, :, column]
+                    )
+                    if contribution
+                ],
+            }
+            for index, (row, column) in enumerate(
+                zip(frame.to_numpy(), columns)
+            )
+        ]
+    except Exception:
+        logger.exception("Could not explain the predictions")
+        return [None] * len(frame)
+
+
 def label_by_probability(
     frame: pd.DataFrame, bundle: dict, alert: str = "attack"
 ) -> list[dict]:
@@ -237,6 +284,18 @@ def label_by_probability(
     # Threads cost more than they save on batches this small.
     model.n_jobs = 1
     attack_column = list(model.classes_).index(1)
+    chances = [
+        float(chance) for chance in model.predict_proba(frame)[:, attack_column]
+    ]
+
+    # Alerts first, then the rest in order, up to the limit.
+    rows = sorted(
+        range(len(chances)), key=lambda row: chances[row] <= threshold
+    )[:MAX_EXPLAINED]
+    explanations = dict(zip(rows, explain_trees(model, frame.iloc[rows], [
+        attack_column if chances[row] > threshold else 1 - attack_column
+        for row in rows
+    ])))
 
     return [
         {
@@ -246,8 +305,9 @@ def label_by_probability(
                 f"{alert}_probability": chance,
                 f"{alert}_threshold": threshold,
             },
+            "explanation": explanations.get(row),
         }
-        for chance in map(float, model.predict_proba(frame)[:, attack_column])
+        for row, chance in enumerate(chances)
     ]
 
 
