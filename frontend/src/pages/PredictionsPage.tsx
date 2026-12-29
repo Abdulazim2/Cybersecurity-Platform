@@ -297,9 +297,15 @@ export default function PredictionsPage({
           <div className="mt-6 space-y-4">
 
             <div>
-              <h3 className="mb-2 text-sm font-semibold text-[#263746]">
-                Why the model decided this
-              </h3>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-[#263746]">
+                  Why the model decided this
+                </h3>
+                <FactoryChip
+                  name={selectedPrediction.factory_name}
+                  id={selectedPrediction.factory_id}
+                />
+              </div>
 
               {selectedPrediction.explanation ? (
                 <ExplanationChart
