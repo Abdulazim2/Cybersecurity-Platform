@@ -10,8 +10,9 @@ IoT: a classifier trained on normal and attack traffic. Each record is a
 5-second window made by ``collector/iot_windows.py``, and the model gives
 the probability that it is an attack.
 
-To add the system logs model, write its preparation and labelling
-functions and add it to ``MODELS``.
+System logs (temporary, trained on the public HDFS logs): each record holds
+how often each log event, E1 to E29, appeared in one block. It finds system
+anomalies, which are not proven to be attacks, so its label is "anomaly".
 """
 
 import logging
@@ -164,6 +165,26 @@ def prepare_iot(records: list[Record], bundle: dict) -> pd.DataFrame:
     return frame[features]
 
 
+def prepare_system(records: list[Record], bundle: dict) -> pd.DataFrame:
+    features = bundle["features"]
+
+    # Events that did not happen may be left out, but not all of them:
+    # raw log text would otherwise be scored as an empty block.
+    if any(
+        not any(_number(record, name) > 0 for name in features)
+        for record in records
+    ):
+        raise MLRecordNotSupportedError(
+            "The model needs event counts this data does not have: "
+            f"{features[0]} to {features[-1]}"
+        )
+
+    return pd.DataFrame({
+        name: [_number(record, name) for record in records]
+        for name in features
+    })
+
+
 def prepare_authorization(records: list[Record], bundle: dict) -> pd.DataFrame:
     # Most inputs summarise a user's recent history (user_events_1h,
     # new_dst, ...). They must arrive ready: how training computed them is
@@ -208,7 +229,9 @@ def label_by_anomaly(frame: pd.DataFrame, bundle: dict) -> list[dict]:
     ]
 
 
-def label_by_probability(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+def label_by_probability(
+    frame: pd.DataFrame, bundle: dict, alert: str = "attack"
+) -> list[dict]:
     threshold = float(bundle["suspicious"])
     model = bundle["model"]
     # Threads cost more than they save on batches this small.
@@ -217,15 +240,19 @@ def label_by_probability(frame: pd.DataFrame, bundle: dict) -> list[dict]:
 
     return [
         {
-            "prediction_label": "attack" if chance > threshold else "normal",
+            "prediction_label": alert if chance > threshold else "normal",
             "confidence_score": chance if chance > threshold else 1 - chance,
             "raw_output": {
-                "attack_probability": chance,
-                "attack_threshold": threshold,
+                f"{alert}_probability": chance,
+                f"{alert}_threshold": threshold,
             },
         }
         for chance in map(float, model.predict_proba(frame)[:, attack_column])
     ]
+
+
+def label_system(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+    return label_by_probability(frame, bundle, alert="anomaly")
 
 
 @dataclass(frozen=True)
@@ -259,6 +286,13 @@ MODELS = {
         label_by_anomaly,
         ("suspicious", "attack"),
     ),
+    "system_logs": ModelSpec(
+        "System log anomaly model (Random Forest)",
+        ("system_logs_rf.joblib",),
+        prepare_system,
+        label_system,
+        ("suspicious",),
+    ),
 }
 
 
@@ -279,6 +313,14 @@ def _load(spec: ModelSpec, folder: Path) -> LoadedModel | None:
         return None
 
     bundle = load_model_file(path)
+
+    if not isinstance(bundle, dict):
+        # A bare classifier: its own input order and its usual 50% limit.
+        bundle = {
+            "model": bundle,
+            "features": list(bundle.feature_names_in_),
+            "suspicious": 0.5,
+        }
 
     for key in spec.thresholds:
         if not math.isfinite(bundle[key]):

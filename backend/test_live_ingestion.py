@@ -292,6 +292,42 @@ def test_new_records_are_analysed(test_environment, monkeypatch):
     assert len(alerts) == 1 and alerts[0].severity == "critical"
 
 
+def test_live_traffic_appears_in_network_monitoring(test_environment):
+    client, data = test_environment
+    token = connect(client, data)["sensor_token"]
+    zeek = {
+        **flow(1), "dst_port": 502, "src_bytes": 9e12, "dst_bytes": 5,
+        "protocol": "tcp",
+    }
+    zeek.pop("destination_port", None)
+    zeek.pop("bytes_transferred", None)
+    send(client, token, [flow(0), zeek])
+
+    events = client.get(
+        "/network-events/", headers=make_headers(data["admin_id"])
+    ).json()
+
+    assert len(events) == 2
+    event = next(e for e in events if e["destination_port"] == 502)
+    assert event["protocol"] == "TCP"
+    # Larger than the column can hold: capped instead of losing the batch.
+    assert event["bytes_transferred"] == 2_147_483_647
+
+
+def test_only_traffic_makes_network_events(test_environment):
+    client, data = test_environment
+    token = connect(client, data, data_type="system_logs")["sensor_token"]
+    record = {
+        "timestamp": "2026-12-29T10:00:00", "source": "nn", "level": "INFO",
+        "message": "block",
+    }
+
+    assert send(client, token, [record]).status_code == 201
+    assert client.get(
+        "/network-events/", headers=make_headers(data["admin_id"])
+    ).json() == []
+
+
 def test_model_failure_keeps_the_data(test_environment, monkeypatch):
     client, data = test_environment
     token = connect(client, data)["sensor_token"]

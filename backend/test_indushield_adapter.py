@@ -33,6 +33,7 @@ from app.models.prediction import Prediction
 from app.services import ml_inference_service as ml
 from app.services import live_ingestion_service
 from app.services.data_ingestion_service import normalize_records
+from app.services.risk_service import classify_label
 from test_rbac import (  # noqa: F401
     TestingSessionLocal,
     create_rbac_test_dataset,
@@ -54,6 +55,9 @@ WINDOW = {
     "unique_ip.dst_host": 2, "unique_tcp.srcport": 3, "unique_tcp.dstport": 3,
 }
 FLOOD = {**WINDOW, "packets": 5000, "syn": 5000, "unique_tcp.srcport": 4000}
+EVENTS = [f"E{number}" for number in range(1, 30)]
+BLOCK = {"E5": 3, "E22": 1, "E11": 3, "E9": 3, "E26": 3}
+BAD_BLOCK = {"E5": 3, "E22": 1, "E7": 2, "E10": 1}
 RATIOS = ("bytes", "data_packets", "syn", "rst", "udp", "arp", "icmp")
 LOGON = {
     "hour": 10, "recent_fails": 0, "auth": "Kerberos", "result": "Success",
@@ -111,6 +115,16 @@ def models_dir(tmp_path_factory):
         "window_seconds": 5,
     }, folder / "iot_window_model_v2.joblib")
 
+    blocks = pd.DataFrame(
+        [BLOCK] * rows + [BAD_BLOCK] * rows, columns=EVENTS
+    ).fillna(0)
+    joblib.dump(
+        RandomForestClassifier(n_estimators=10, random_state=0).fit(
+            blocks, [0] * rows + [1] * rows
+        ),
+        folder / "system_logs_rf.joblib",
+    )
+
     logons = pd.DataFrame({
         "hour": rng.randint(8, 17, rows),
         "recent_fails": rng.randint(0, 2, rows),
@@ -164,7 +178,7 @@ def test_each_data_type_reports_its_state(adapter):
         "traffic_logs": "ready",
         "iot_logs": "ready",
         "authorization_logs": "ready",
-        "system_logs": "not_configured",
+        "system_logs": "ready",
     }
 
 
@@ -273,6 +287,7 @@ def test_platform_names_are_accepted_for_traffic(adapter):
     ("traffic_logs", {"dst_port": 80}, "conn_state"),
     ("iot_logs", {"temperature": 25.5}, "data_packets"),
     ("authorization_logs", {"username": "a"}, "recent_fails"),
+    ("system_logs", {"level": "ERROR", "message": "disk"}, "E1 to E29"),
 ])
 def test_missing_columns_are_refused_not_guessed(
     adapter, data_type, record, missing
@@ -281,8 +296,27 @@ def test_missing_columns_are_refused_not_guessed(
         adapter.predict([record], data_type=data_type)
 
 
+def test_system_anomaly_is_a_warning_not_an_attack(adapter):
+    normal, odd = adapter.predict([BLOCK, BAD_BLOCK], data_type="system_logs")
+
+    assert normal["prediction_label"] == "normal"
+    assert odd["prediction_label"] == "anomaly"
+    assert classify_label(odd["prediction_label"]) == "suspicious"
+    assert odd["confidence_score"] == odd["raw_output"]["anomaly_probability"]
+
+
+@pytest.fixture
+def traffic_only(models_dir, tmp_path):
+    (tmp_path / "traffic_model.joblib").write_bytes(
+        (models_dir / "traffic_model.joblib").read_bytes()
+    )
+    return tmp_path
+
+
 @pytest.mark.parametrize("data_type", ["system_logs", None])
-def test_uncovered_data_type_is_refused(adapter, data_type):
+def test_uncovered_data_type_is_refused(traffic_only, data_type):
+    adapter = IndushieldAdapter(traffic_only)
+
     with pytest.raises(ml.MLDataTypeNotSupportedError):
         adapter.predict([{}], data_type=data_type)
 
@@ -337,7 +371,7 @@ def test_api_saves_an_attack_and_notifies(test_environment, configured):
 
 
 @pytest.mark.parametrize("data_type, record, status_code, text", [
-    ("system_logs", {"message": "x"}, 503, "this data type"),
+    ("system_logs", {"message": "x"}, 422, "E1 to E29"),
     ("iot_logs", {"temperature": 1}, 422, "data_packets"),
 ])
 def test_api_explains_and_saves_nothing(
@@ -359,6 +393,18 @@ def test_api_explains_and_saves_nothing(
         db.close()
 
 
+def test_api_reports_a_data_type_without_a_model(
+    test_environment, configured, traffic_only, monkeypatch
+):
+    monkeypatch.setattr(config, "ML_MODELS_DIR", traffic_only)
+    client, data = test_environment
+    dataset_id = make_dataset(data, "system_logs", BLOCK)
+    response = predict(client, data, dataset_id)
+
+    assert response.status_code == 503
+    assert "this data type" in response.json()["detail"]
+
+
 def test_status_lists_every_model(test_environment, configured):
     client, data = test_environment
     body = client.get(
@@ -366,11 +412,14 @@ def test_status_lists_every_model(test_environment, configured):
     ).json()
 
     assert body["status"] == "ready"
-    assert body["message"].startswith("3 of 4")
+    assert body["message"].startswith("4 of 4")
     assert len(body["models"]) == 4
 
 
-def test_live_data_is_queued_only_for_covered_types(configured):
+def test_live_data_is_queued_only_for_covered_types(
+    configured, traffic_only, monkeypatch
+):
+    monkeypatch.setattr(config, "ML_MODELS_DIR", traffic_only)
     assert live_ingestion_service.model_is_configured("traffic_logs")
     assert not live_ingestion_service.model_is_configured("system_logs")
 
@@ -391,6 +440,7 @@ REAL_SCORES = [
         "dst_ip_bytes": 5900,
     }, "anomaly_score", -0.5067268103014007),
     ("iot_logs", WINDOW, "attack_probability", 0.9998812051934323),
+    ("system_logs", {"E5": 3, "E22": 1}, "anomaly_probability", 0.83),
     ("authorization_logs", {
         "hour": 10, "failed": 0, "new_dst": 0, "new_src": 0,
         "recent_fails": 0, "log_gap": 0.7, "duser_diff": 0,

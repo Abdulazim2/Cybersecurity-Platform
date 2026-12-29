@@ -67,15 +67,16 @@ Only modules inside `app.ml.adapters` are accepted.
 | `traffic_logs` | `traffic_model.joblib` | the 12 connection columns in `TRAFFIC_REQUIRED` (TON_IoT / Zeek names); DNS, HTTP and SSL columns are optional |
 | `iot_logs` | `iot_window_model_v2.joblib` | the 14 counts of a 5-second window, made from packets by `collector/iot_windows.py` |
 | `authorization_logs` | `auth_model.joblib` | all 14 computed inputs (`recent_fails`, `user_events_1h`, ...) |
-| `system_logs` | none yet | 503 until its model is added |
+| `system_logs` | `system_logs_rf.joblib` (temporary, HDFS) | counts of the log events `E1` to `E29` in one block; events left out count as 0 |
 
 A record without these columns gets a 422 that names them, and nothing is
 saved. `GET /ml/status` lists the state of each model.
 
 An adapter that sets `needs_data_type = True` is called as
-`predict(records, data_type=...)`. To add the system logs model, write its
-preparation function and add one `ModelSpec` to `MODELS`; if its file uses
-other classes, add them to the list in `app/ml/model_loader.py`.
+`predict(records, data_type=...)`. To replace a model, change its
+`ModelSpec` in `MODELS` and its preparation function; if its file uses other
+classes, add them to the list in `app/ml/model_loader.py`. A data type whose
+file is missing gets a 503.
 
 The files are not in git because they contain training rows: copy them to
 each machine.

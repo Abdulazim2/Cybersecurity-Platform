@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.factory import Factory
 from app.models.factory_sensor import FactorySensor
+from app.models.network_event import NetworkEvent
 from app.models.uploaded_dataset import UploadedDataset
 from app.schemas.prediction import PredictionCreate
 from app.services.data_ingestion_service import (
@@ -45,6 +46,7 @@ MAX_BATCHES_PER_MINUTE = 60
 MAX_FIELDS_PER_RECORD = 100
 MAX_FIELD_NAME_LENGTH = 100
 MAX_TEXT_LENGTH = 4_000
+MAX_INTEGER = 2_147_483_647
 
 _SCALAR_TYPES = (str, int, float, bool, type(None))
 
@@ -146,6 +148,48 @@ def _live_filename(sensor: FactorySensor, window_start: datetime) -> str:
     return f"live-{name or 'connection'}-{window_start:%Y%m%d-%H}00.json"
 
 
+def _whole_number(*values) -> int | None:
+    """The first usable value, within the database's integer range."""
+
+    for value in values:
+        try:
+            return max(0, min(int(float(value)), MAX_INTEGER))
+        except (TypeError, ValueError, OverflowError):
+            continue
+
+    return None
+
+
+def network_event(factory_id: int, record: dict) -> NetworkEvent:
+    """The Network Monitoring entry of one traffic record."""
+
+    size = record.get("bytes_transferred")
+
+    if size is None and None not in (
+        record.get("src_bytes"), record.get("dst_bytes")
+    ):
+        size = (_whole_number(record["src_bytes"]) or 0) + (
+            _whole_number(record["dst_bytes"]) or 0
+        )
+
+    return NetworkEvent(
+        factory_id=factory_id,
+        source_ip=record["source_ip"],
+        destination_ip=record["destination_ip"],
+        protocol=record["protocol"][:20],
+        source_port=_whole_number(
+            record.get("source_port"), record.get("src_port")
+        ),
+        destination_port=_whole_number(
+            record.get("destination_port"), record.get("dst_port")
+        ),
+        packet_count=_whole_number(record["packet_count"]),
+        bytes_transferred=_whole_number(size),
+        duration=record.get("duration"),
+        event_time=datetime.fromisoformat(record["timestamp"]),
+    )
+
+
 def store_batch(
     db: Session,
     sensor: FactorySensor,
@@ -210,6 +254,9 @@ def store_batch(
         + [key for record in records for key in record]
     ))
     dataset.records_count = len(dataset.records)
+
+    if sensor.data_type == "traffic_logs":
+        db.add_all(network_event(factory.id, record) for record in records)
 
     sensor.records_received = (sensor.records_received or 0) + len(records)
     sensor.last_seen = now
