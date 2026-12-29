@@ -133,6 +133,12 @@ otherwise every alert counts at full weight.
 
 ## 4.2 Explanations (SHAP)
 
+Today the IoT and system logs models send one with each prediction, up to
+500 per run with the alerts first, because explaining is slow. The
+traffic and authorization models do not: SHAP needs a sample of normal
+records to compare with, and their files do not contain one. If the ML team
+sends such a sample (about 100 normal rows each), it can be added.
+
 The dashboard draws each explanation as a bar chart: red bars push the
 model toward its predicted label, blue bars push away from it, strongest
 first (top 15). It accepts any of these shapes
