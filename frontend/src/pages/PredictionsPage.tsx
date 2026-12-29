@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { BrainCircuit } from 'lucide-react'
 
 import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
 import type { Prediction } from '../types'
-import ExplanationChart from '../components/ExplanationChart'
 import FactoryChip from '../components/FactoryChip'
+import ResultDetails from '../components/ResultDetails'
 import RiskBadge from '../components/RiskBadge'
+import { likelihood, modelTitle, resultTitle, threatNames } from '../utils/modelText'
 import { threatClassStyles } from '../utils/risk'
 
 type PredictionsPageProps = {
@@ -22,6 +23,13 @@ export default function PredictionsPage({
   const [predictionsLoading, setPredictionsLoading] = useState(true)
   const [predictionsError, setPredictionsError] = useState('')
   const [selectedPrediction, setSelectedPrediction] = useState<Prediction | null>(null)
+  const details = useRef<HTMLDivElement>(null)
+
+  // The details open below the list, which can be longer than the screen.
+  const openId = selectedPrediction?.id
+  useEffect(() => {
+    if (openId !== undefined) details.current?.scrollIntoView({ block: 'start' })
+  }, [openId])
 
   // Load predictions while this page is open.
   useEffect(() => {
@@ -60,7 +68,7 @@ export default function PredictionsPage({
         </div>
 
         <p className="mt-2 text-sm text-[#82909C]">
-          Review recorded AI prediction results from your datasets.
+          Every record the AI models checked, and what they found.
         </p>
       </div>
 
@@ -68,27 +76,27 @@ export default function PredictionsPage({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
 
         <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
-          <p className="text-sm text-[#82909C]">Total Predictions</p>
+          <p className="text-sm text-[#82909C]">Records checked</p>
           <p className="mt-2 text-2xl font-semibold text-[#263746]">
             {predictions.length.toLocaleString()}
           </p>
         </div>
 
         <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
-          <p className="text-sm text-[#82909C]">Labeled Predictions</p>
+          <p className="text-sm text-[#82909C]">Threats</p>
           <p className="mt-2 text-2xl font-semibold text-[#263746]">
             {predictions.filter(
-              (prediction) => prediction.prediction_label
+              (prediction) => prediction.threat_class === 'attack'
             ).length.toLocaleString()}
           </p>
         </div>
 
         <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
-          <p className="text-sm text-[#82909C]">Models Used</p>
+          <p className="text-sm text-[#82909C]">Warnings</p>
           <p className="mt-2 text-2xl font-semibold text-[#263746]">
-            {new Set(
-              predictions.map((prediction) => prediction.model_name)
-            ).size.toLocaleString()}
+            {predictions.filter(
+              (prediction) => prediction.threat_class === 'suspicious'
+            ).length.toLocaleString()}
           </p>
         </div>
 
@@ -121,7 +129,7 @@ export default function PredictionsPage({
               Prediction History
             </h2>
             <p className="mt-1 text-xs text-[#82909C]">
-              Recorded prediction results from the backend.
+              Open a result to see what it means and why the model decided it.
             </p>
           </div>
 
@@ -146,11 +154,10 @@ export default function PredictionsPage({
                   <tr className="border-b border-[#E5E9ED] bg-[#F8FAFB] text-xs text-[#82909C]">
                     <th className="px-5 py-3">Date</th>
                     <th className="px-5 py-3">Factory</th>
-                    <th className="px-5 py-3">Model</th>
-                    <th className="px-5 py-3">Prediction</th>
-                    <th className="px-5 py-3">Confidence Score</th>
+                    <th className="px-5 py-3">Checked</th>
+                    <th className="px-5 py-3">Result</th>
+                    <th className="px-5 py-3">Model estimate</th>
                     <th className="px-5 py-3">Risk</th>
-                    <th className="px-5 py-3">Dataset ID</th>
                     <th className="px-5 py-3">Details</th>
                   </tr>
                 </thead>
@@ -173,12 +180,7 @@ export default function PredictionsPage({
                       </td>
 
                       <td className="px-5 py-4 text-xs font-medium text-[#263746]">
-                        {prediction.model_name}
-                        {prediction.model_version && (
-                          <p className="mt-1 text-[#89949E]">
-                            Version {prediction.model_version}
-                          </p>
-                        )}
+                        {modelTitle(prediction.model_name)}
                       </td>
 
                       <td className="px-5 py-4">
@@ -189,14 +191,17 @@ export default function PredictionsPage({
                               : 'bg-[#EFF4F6] text-[#416F85]'
                           }`}
                         >
-                          {prediction.prediction_label || 'Not specified'}
+                          {prediction.threat_class
+                            ? threatNames[prediction.threat_class]
+                            : prediction.prediction_label || 'Not specified'}
                         </span>
+                        {prediction.threat_class !== 'normal' && (
+                          <p className="mt-1.5 text-xs text-[#53616E]">{resultTitle(prediction)}</p>
+                        )}
                       </td>
 
                       <td className="px-5 py-4 text-xs text-[#53616E]">
-                        {prediction.confidence_score !== null
-                          ? prediction.confidence_score
-                          : 'Not available'}
+                        {likelihood(prediction)?.chance ?? '—'}
                       </td>
 
                       <td className="px-5 py-4">
@@ -204,10 +209,6 @@ export default function PredictionsPage({
                           level={prediction.risk_level}
                           score={prediction.risk_score}
                         />
-                      </td>
-
-                      <td className="px-5 py-4 text-xs text-[#53616E]">
-                        #{prediction.uploaded_dataset_id}
                       </td>
 
                       <td className="px-5 py-4">
@@ -234,15 +235,17 @@ export default function PredictionsPage({
 
       {/* Selected Prediction Details */}
       {selectedPrediction && (
-        <div className="rounded-lg border border-[#E5E9ED] bg-white p-5">
+        <div ref={details} className="rounded-lg border border-[#E5E9ED] bg-white p-5">
 
           <div className="mb-5 flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-[#263746]">
-                Prediction Details
+                {resultTitle(selectedPrediction)}
               </h2>
               <p className="mt-1 text-xs text-[#82909C]">
-                Prediction ID: #{selectedPrediction.id}
+                {modelTitle(selectedPrediction.model_name)} · {selectedPrediction.factory_name}
+                {' · '}{new Date(selectedPrediction.created_at).toLocaleString()}
+                {' · '}result #{selectedPrediction.id}
               </p>
             </div>
 
@@ -255,95 +258,7 @@ export default function PredictionsPage({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
-            <div>
-              <p className="text-xs text-[#82909C]">Factory</p>
-              <p className="mt-1 text-sm text-[#263746]">
-                {selectedPrediction.factory_name}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-[#82909C]">Dataset ID</p>
-              <p className="mt-1 text-sm text-[#263746]">
-                {selectedPrediction.uploaded_dataset_id}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-[#82909C]">Record Index</p>
-              <p className="mt-1 text-sm text-[#263746]">
-                {selectedPrediction.record_index ?? 'Not specified'}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-[#82909C]">Model</p>
-              <p className="mt-1 text-sm text-[#263746]">
-                {selectedPrediction.model_name}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-[#82909C]">Created At</p>
-              <p className="mt-1 text-sm text-[#263746]">
-                {new Date(selectedPrediction.created_at).toLocaleString()}
-              </p>
-            </div>
-
-          </div>
-
-          <div className="mt-6 space-y-4">
-
-            <div>
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-[#263746]">
-                  Why the model decided this
-                </h3>
-                <FactoryChip
-                  name={selectedPrediction.factory_name}
-                  id={selectedPrediction.factory_id}
-                />
-              </div>
-
-              {selectedPrediction.explanation ? (
-                <ExplanationChart
-                  explanation={selectedPrediction.explanation}
-                  label={selectedPrediction.prediction_label}
-                />
-              ) : (
-                <p className="rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
-                  {selectedPrediction.shap_explanation
-                    ? 'The model sent an explanation in a format the dashboard cannot draw. The raw data is below.'
-                    : 'No explanation was provided for this prediction.'}
-                </p>
-              )}
-
-              {selectedPrediction.shap_explanation && (
-                <details className="mt-3">
-                  <summary className="cursor-pointer text-xs font-medium text-[#416F85]">
-                    Raw explanation data
-                  </summary>
-                  <pre className="mt-2 overflow-x-auto rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
-                    {JSON.stringify(selectedPrediction.shap_explanation, null, 2)}
-                  </pre>
-                </details>
-              )}
-            </div>
-
-            <div>
-              <h3 className="mb-2 text-sm font-semibold text-[#263746]">
-                Prediction Output
-              </h3>
-              <pre className="overflow-x-auto rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
-                {selectedPrediction.prediction_output
-                  ? JSON.stringify(selectedPrediction.prediction_output, null, 2)
-                  : 'No prediction output available.'}
-              </pre>
-            </div>
-
-          </div>
+          <ResultDetails prediction={selectedPrediction} />
         </div>
       )}
 

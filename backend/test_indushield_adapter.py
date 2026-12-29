@@ -25,6 +25,7 @@ from sklearn.svm import OneClassSVM
 
 from collector import iot_windows
 from app.core import config
+from app.ml import anomaly_explainer
 from app.ml.adapters import indushield_adapter
 from app.ml.adapters.indushield_adapter import MODELS, IndushieldAdapter
 from app.ml.model_loader import load_model_file
@@ -319,6 +320,42 @@ def test_explanation_adds_up_to_the_result(adapter, label):
         entry["contribution"] for entry in explanation["contributions"]
     ) == pytest.approx(result["confidence_score"])
     assert normalize_explanation(explanation, label)["contributions"]
+
+
+@pytest.mark.parametrize("data_type, unusual, reason", [
+    ("traffic_logs", {**FLOW, "src_bytes": 9e8}, "data_sent"),
+    ("authorization_logs", {**LOGON, "recent_fails": 60}, "recent_fails"),
+])
+def test_anomaly_explanation_names_what_was_unusual(
+    adapter, data_type, unusual, reason
+):
+    result = adapter.predict([unusual], data_type=data_type)[0]
+    explanation = result["explanation"]
+    strongest = max(
+        explanation["contributions"], key=lambda entry: entry["contribution"]
+    )
+    score = result["raw_output"]["anomaly_score"]
+
+    if data_type == "traffic_logs":
+        score = np.log1p(score + 1)
+
+    assert result["prediction_label"] != "normal"
+    assert strongest["feature"] == reason
+    assert explanation["base_value"] + sum(
+        entry["contribution"] for entry in explanation["contributions"]
+    ) == pytest.approx(score)
+    assert normalize_explanation(explanation)["contributions"]
+
+
+def test_failed_anomaly_explanation_keeps_the_prediction(adapter, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("no explanation")
+
+    monkeypatch.setattr(anomaly_explainer, "_explain", fail)
+    result = adapter.predict([FLOW], data_type="traffic_logs")[0]
+
+    assert result["prediction_label"]
+    assert result["explanation"] is None
 
 
 def test_alerts_are_explained_first(adapter, monkeypatch):

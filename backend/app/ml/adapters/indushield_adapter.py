@@ -14,9 +14,9 @@ System logs (temporary, trained on the public HDFS logs): each record holds
 how often each log event, E1 to E29, appeared in one block. It finds system
 anomalies, which are not proven to be attacks, so its label is "anomaly".
 
-The two classifiers also explain each result with SHAP. The two anomaly
-models do not: SHAP would need a sample of normal records to compare with,
-and their files do not contain one.
+Every result comes with a SHAP explanation: exact for the two classifiers,
+and by comparison with a similar normal record for the two anomaly models
+(see ``app/ml/anomaly_explainer.py``).
 """
 
 import logging
@@ -30,6 +30,7 @@ import pandas as pd
 import shap
 
 from app.core import config
+from app.ml import anomaly_explainer
 from app.ml.model_loader import file_sha256, load_model_file
 from app.services.ml_inference_service import (
     MLDataTypeNotSupportedError,
@@ -216,26 +217,48 @@ def prepare_authorization(records: list[Record], bundle: dict) -> pd.DataFrame:
     return pd.DataFrame(data)
 
 
-def label_by_anomaly(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+def label_by_anomaly(
+    frame: pd.DataFrame, bundle: dict, factors: anomaly_explainer.Factors
+) -> list[dict]:
     suspicious = float(bundle["suspicious"])
     attack = float(bundle["attack"])
 
+    scores = [float(score) for score in -bundle["pipe"].decision_function(frame)]
+    labels = [
+        "attack" if score > attack
+        else "suspicious" if score > suspicious
+        else "normal"
+        for score in scores
+    ]
+
+    # Alerts first, then the rest in order, up to the limit.
+    rows = sorted(range(len(labels)), key=lambda row: labels[row] == "normal")
+    rows = rows[:anomaly_explainer.MAX_EXPLAINED]
+    explanations = dict(zip(rows, anomaly_explainer.explain_anomalies(
+        bundle, frame.iloc[rows], [labels[row] for row in rows], factors
+    )))
+
     return [
         {
-            "prediction_label": (
-                "attack" if score > attack
-                else "suspicious" if score > suspicious
-                else "normal"
-            ),
+            "prediction_label": labels[row],
             "confidence_score": None,
             "raw_output": {
                 "anomaly_score": score,
                 "suspicious_threshold": suspicious,
                 "attack_threshold": attack,
             },
+            "explanation": explanations.get(row),
         }
-        for score in map(float, -bundle["pipe"].decision_function(frame))
+        for row, score in enumerate(scores)
     ]
+
+
+def label_traffic(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+    return label_by_anomaly(frame, bundle, anomaly_explainer.TRAFFIC)
+
+
+def label_authorization(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+    return label_by_anomaly(frame, bundle, anomaly_explainer.AUTHORIZATION)
 
 
 def explain_trees(
@@ -329,7 +352,7 @@ MODELS = {
         "Traffic anomaly model (LOF)",
         ("traffic_model.joblib",),
         prepare_traffic,
-        label_by_anomaly,
+        label_traffic,
         ("suspicious", "attack"),
     ),
     "iot_logs": ModelSpec(
@@ -343,7 +366,7 @@ MODELS = {
         "Authorization anomaly model (One-Class SVM)",
         ("auth_model.joblib", "auth_model (1).joblib"),
         prepare_authorization,
-        label_by_anomaly,
+        label_authorization,
         ("suspicious", "attack"),
     ),
     "system_logs": ModelSpec(
