@@ -144,7 +144,7 @@ async def receive_batch(
 
     analysis = "model_not_configured"
 
-    if model_is_configured():
+    if model_is_configured(sensor.data_type):
         background_tasks.add_task(
             analyze_live_records,
             sessionmaker(bind=db.get_bind()),

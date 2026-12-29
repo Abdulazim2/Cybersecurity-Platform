@@ -58,6 +58,28 @@ ML_MODEL_ADAPTER=app.ml.adapters.indushield_adapter:create_adapter
 
 Only modules inside `app.ml.adapters` are accepted.
 
+## 2.1 The current adapter
+
+`indushield_adapter.py` serves one anomaly model per dataset type:
+
+| Dataset type | File in `ML_MODELS_DIR` | A record must have |
+|---|---|---|
+| `traffic_logs` | `traffic_model.joblib` | the 12 connection columns in `TRAFFIC_REQUIRED` (TON_IoT / Zeek names); DNS, HTTP and SSL columns are optional |
+| `iot_logs` | `iot_model.joblib` | the packet columns that varied in training (Edge-IIoTset / tshark names) |
+| `authorization_logs` | `auth_model.joblib` | all 14 computed inputs (`recent_fails`, `user_events_1h`, ...) |
+| `system_logs` | none yet | 503 until its model is added |
+
+A record without these columns gets a 422 that names them, and nothing is
+saved. `GET /ml/status` lists the state of each model.
+
+An adapter that sets `needs_data_type = True` is called as
+`predict(records, data_type=...)`. To add the system logs model, write its
+preparation function and add one `ModelSpec` to `MODELS`; if its file uses
+other classes, add them to the list in `app/ml/model_loader.py`.
+
+The files are not in git because they contain training rows: copy them to
+each machine.
+
 ## 3. Result contract (`MLInferenceResult`)
 
 | Field | Type | Rules |

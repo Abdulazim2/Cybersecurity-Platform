@@ -5,6 +5,7 @@ startup instead of being read ad hoc across modules.
 """
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -185,3 +186,9 @@ def _read_ml_model_adapter() -> str | None:
 
 
 ML_MODEL_ADAPTER = _read_ml_model_adapter()
+
+# Folder holding the trained model files (*.joblib, not kept in git).
+ML_MODELS_DIR = Path(
+    (os.getenv("ML_MODELS_DIR") or "").strip()
+    or Path(__file__).resolve().parents[1] / "models"
+)

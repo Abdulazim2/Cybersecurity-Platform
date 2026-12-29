@@ -25,6 +25,17 @@ class MLModelUnavailableError(MLModelNotConfiguredError):
     """Raised when a model is configured but could not be loaded."""
 
 
+class MLDataTypeNotSupportedError(MLModelNotConfiguredError):
+    """Raised when no trained model covers the dataset's data type."""
+
+
+class MLRecordNotSupportedError(ValueError):
+    """Raised when a record lacks what its model needs.
+
+    The message is shown to the user: name columns, never record values.
+    """
+
+
 class MLInferenceOutputError(ValueError):
     """Raised when inference output does not match the backend contract."""
 
@@ -216,7 +227,7 @@ def get_ml_pipeline_status() -> dict:
             "model_version": None
         }
 
-    return {
+    pipeline_status = {
         "status": "ready",
         "model_loaded": True,
         "message": "The ML model is loaded and ready.",
@@ -224,9 +235,26 @@ def get_ml_pipeline_status() -> dict:
         "model_version": getattr(adapter, "model_version", None)
     }
 
+    # An adapter with one model per data type also reports each of them.
+    if hasattr(adapter, "describe_models"):
+        models = adapter.describe_models()
+        ready = sum(model["status"] == "ready" for model in models)
+        pipeline_status["models"] = models
+        pipeline_status["message"] = (
+            f"{ready} of {len(models)} ML models are loaded and ready."
+        )
 
-def run_inference(records: list[dict]) -> list[dict]:
+    return pipeline_status
+
+
+def run_inference(
+    records: list[dict],
+    data_type: str | None = None
+) -> list[dict]:
     """Run model inference on prepared records through the adapter.
+
+    ``data_type`` is the dataset's type; it is passed on to adapters
+    that set ``needs_data_type`` because they hold one model per type.
 
     Model name and version are filled from the adapter when a result
     leaves them out. The output is still validated by the caller with
@@ -241,7 +269,10 @@ def run_inference(records: list[dict]) -> list[dict]:
             "is configured."
         )
 
-    results = adapter.predict(records)
+    if getattr(adapter, "needs_data_type", False):
+        results = adapter.predict(records, data_type=data_type)
+    else:
+        results = adapter.predict(records)
 
     if isinstance(results, list):
         for result in results:

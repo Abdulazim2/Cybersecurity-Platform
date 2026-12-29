@@ -18,7 +18,9 @@ from app.services.ml_inference_service import (
     get_ml_pipeline_status,
     run_inference,
     validate_inference_results,
+    MLDataTypeNotSupportedError,
     MLInferenceOutputError,
+    MLRecordNotSupportedError,
     MLModelNotConfiguredError,
     MLModelUnavailableError
 )
@@ -97,12 +99,24 @@ def predict_dataset_record(
 
     # Run inference only through the trusted backend service.
     try:
-        raw_results = run_inference([record])
+        raw_results = run_inference([record], dataset.dataset_type)
 
     except MLModelUnavailableError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="ML model is unavailable"
+        )
+
+    except MLDataTypeNotSupportedError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No ML model is available for this data type yet"
+        )
+
+    except MLRecordNotSupportedError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error)
         )
 
     except MLModelNotConfiguredError:

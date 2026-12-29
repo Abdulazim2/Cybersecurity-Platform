@@ -42,6 +42,9 @@ Desktop.ini
 *.zip
 
 
+# Trained model files: they contain rows of the training data
+*.joblib
+
 # Local setup and database administration scripts
 backend/create_admin.py
 backend/create_company2_admin.py
