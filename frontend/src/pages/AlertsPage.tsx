@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Download, ShieldAlert } from 'lucide-react'
 
-import ExplanationChart from '../components/ExplanationChart'
 import FactoryChip from '../components/FactoryChip'
+import ResultDetails from '../components/ResultDetails'
 import RiskBadge from '../components/RiskBadge'
 import { REFRESH_INTERVAL_MS } from '../constants'
 import api from '../services/api'
@@ -13,6 +13,7 @@ import type {
   AlertStatus,
   AlertSummary,
 } from '../types'
+import { modelTitle, resultTitle } from '../utils/modelText'
 import { downloadCsv } from '../utils/csv'
 
 const statusLabels: Record<AlertStatus, string> = {
@@ -77,11 +78,18 @@ export default function AlertsPage() {
   const [listError, setListError] = useState('')
 
   const [selected, setSelected] = useState<AlertDetail | null>(null)
+  const details = useRef<HTMLElement>(null)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [actionError, setActionError] = useState('')
   // Bumped after a status change to reload the list right away.
   const [refreshKey, setRefreshKey] = useState(0)
+
+  // The details open below the list, which can be longer than the screen.
+  const openId = selected?.id
+  useEffect(() => {
+    if (openId !== undefined) details.current?.scrollIntoView({ block: 'start' })
+  }, [openId])
 
   useEffect(() => {
     const loadAlerts = async () => {
@@ -283,8 +291,13 @@ export default function AlertsPage() {
                     </td>
                     <td className="px-5 py-3.5"><FactoryChip name={alert.factory_name} id={alert.factory_id} /></td>
                     <td className="px-5 py-3.5 text-xs text-[#53616E]">
-                      <span className="font-medium text-[#263746]">{alert.prediction_label}</span>
-                      <p className="mt-0.5 text-[#89949E]">{alert.model_name}</p>
+                      <span className="font-medium text-[#263746]">
+                        {resultTitle({
+                          ...alert,
+                          threat_class: alert.severity === 'critical' ? 'attack' : 'suspicious',
+                        })}
+                      </span>
+                      <p className="mt-0.5 text-[#89949E]">{modelTitle(alert.model_name)}</p>
                     </td>
                     <td className="px-5 py-3.5">
                       <RiskBadge level={alert.risk_level} score={alert.risk_score} />
@@ -314,7 +327,7 @@ export default function AlertsPage() {
       </section>
 
       {selected && (
-        <section className="rounded-lg border border-[#E5E9ED] bg-white p-5" aria-label="Alert investigation">
+        <section ref={details} className="rounded-lg border border-[#E5E9ED] bg-white p-5" aria-label="Alert investigation">
           <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -322,17 +335,14 @@ export default function AlertsPage() {
                   {selected.severity}
                 </span>
                 <h2 className="text-base font-semibold text-[#263746]">
-                  Alert #{selected.id}
+                  {resultTitle(selected.prediction)}
                 </h2>
                 <FactoryChip name={selected.factory_name} id={selected.factory_id} />
                 <StatusBadge status={selected.status} />
               </div>
               <p className="mt-1 text-xs text-[#82909C]">
-                {selected.prediction_label} by {selected.model_name}
-                {selected.prediction.model_version && ` v${selected.prediction.model_version}`}
+                Alert #{selected.id} · {modelTitle(selected.model_name)}
                 {' · '}detected {new Date(selected.created_at).toLocaleString()}
-                {' · '}dataset #{selected.prediction.uploaded_dataset_id}
-                {selected.prediction.record_index !== null && `, record ${selected.prediction.record_index}`}
               </p>
             </div>
 
@@ -350,20 +360,7 @@ export default function AlertsPage() {
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
             <div className="xl:col-span-3">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-[#263746]">Why the model raised this alert</h3>
-                <FactoryChip name={selected.factory_name} id={selected.factory_id} />
-              </div>
-              {selected.prediction.explanation ? (
-                <ExplanationChart
-                  explanation={selected.prediction.explanation}
-                  label={selected.prediction.prediction_label}
-                />
-              ) : (
-                <p className="rounded-md bg-[#F6F8F9] p-4 text-xs text-[#53616E]">
-                  The model did not provide an explanation for this detection.
-                </p>
-              )}
+              <ResultDetails prediction={selected.prediction} />
             </div>
 
             <div className="space-y-5 xl:col-span-2">

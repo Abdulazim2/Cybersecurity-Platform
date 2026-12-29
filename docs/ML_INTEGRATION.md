@@ -133,11 +133,12 @@ otherwise every alert counts at full weight.
 
 ## 4.2 Explanations (SHAP)
 
-Today the IoT and system logs models send one with each prediction, up to
-500 per run with the alerts first, because explaining is slow. The
-traffic and authorization models do not: SHAP needs a sample of normal
-records to compare with, and their files do not contain one. If the ML team
-sends such a sample (about 100 normal rows each), it can be added.
+All four models send one with each prediction, alerts first, because
+explaining is slow: up to 500 per run for IoT and system logs, 200 for
+traffic and authorization. Those two compare the record with a similar
+normal one kept inside the model file (`app/ml/anomaly_explainer.py`).
+The dashboard's plain names for features and results are in
+`frontend/src/utils/modelText.ts`; add new ones there.
 
 The dashboard draws each explanation as a bar chart: red bars push the
 model toward its predicted label, blue bars push away from it, strongest
