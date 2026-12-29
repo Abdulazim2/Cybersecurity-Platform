@@ -4,6 +4,7 @@ Most tests use small models trained here, so they run in CI. The last ones
 use the ML team's real files and are skipped where those are not present.
 """
 
+import json
 import os
 import warnings
 
@@ -12,7 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import IsolationForest
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
@@ -22,6 +23,7 @@ from sklearn.preprocessing import (
 )
 from sklearn.svm import OneClassSVM
 
+from collector import iot_windows
 from app.core import config
 from app.ml.adapters.indushield_adapter import MODELS, IndushieldAdapter
 from app.ml.model_loader import load_model_file
@@ -30,6 +32,8 @@ from app.models.notification import Notification
 from app.models.prediction import Prediction
 from app.services import ml_inference_service as ml
 from app.services import live_ingestion_service
+from app.services.data_ingestion_service import normalize_records
+from app.services.risk_service import classify_label
 from test_rbac import (  # noqa: F401
     TestingSessionLocal,
     create_rbac_test_dataset,
@@ -45,7 +49,16 @@ FLOW = {
     "duration": 0.02, "src_bytes": 30, "dst_bytes": 60, "missed_bytes": 0,
     "src_pkts": 1, "src_ip_bytes": 58, "dst_pkts": 1, "dst_ip_bytes": 88,
 }
-PACKET = {"tcp.flags": 16, "tcp.len": 50}
+WINDOW = {
+    "packets": 20, "bytes": 900, "data_packets": 8, "syn": 1, "rst": 0,
+    "udp": 0, "arp": 0, "icmp": 0, "http": 0, "http_bytes": 0, "modbus": 0,
+    "unique_ip.dst_host": 2, "unique_tcp.srcport": 3, "unique_tcp.dstport": 3,
+}
+FLOOD = {**WINDOW, "packets": 5000, "syn": 5000, "unique_tcp.srcport": 4000}
+EVENTS = [f"E{number}" for number in range(1, 30)]
+BLOCK = {"E5": 3, "E22": 1, "E11": 3, "E9": 3, "E26": 3}
+BAD_BLOCK = {"E5": 3, "E22": 1, "E7": 2, "E10": 1}
+RATIOS = ("bytes", "data_packets", "syn", "rst", "udp", "arp", "icmp")
 LOGON = {
     "hour": 10, "recent_fails": 0, "auth": "Kerberos", "result": "Success",
 }
@@ -87,15 +100,30 @@ def models_dir(tmp_path_factory):
         ("model", LocalOutlierFactor(n_neighbors=20, novelty=True)),
     ]), flows)
 
-    packets = pd.DataFrame({
-        "tcp.flags": rng.choice([16, 24], rows),
-        "tcp.len": rng.normal(50, 5, rows),
-        "mbtcp.len": np.zeros(rows),
-    })
-    save("iot_model.joblib", Pipeline([
-        ("prep", scaled(packets.columns)),
-        ("model", IsolationForest(n_estimators=20, random_state=0)),
-    ]), packets, num=[*packets.columns, "payload_len"], cat=[])
+    windows = pd.DataFrame([WINDOW] * rows + [FLOOD] * rows, dtype=float)
+    windows["bytes"] += rng.randint(0, 200, len(windows))
+
+    for name in RATIOS:
+        windows[f"{name}_per_packet"] = windows[name] / windows["packets"]
+
+    forest = RandomForestClassifier(n_estimators=10, random_state=0)
+    forest.fit(windows, [0] * rows + [1] * rows)
+    joblib.dump({
+        "model": forest,
+        "features": list(windows.columns),
+        "suspicious": np.float64(0.8),
+        "window_seconds": 5,
+    }, folder / "iot_window_model_v2.joblib")
+
+    blocks = pd.DataFrame(
+        [BLOCK] * rows + [BAD_BLOCK] * rows, columns=EVENTS
+    ).fillna(0)
+    joblib.dump(
+        RandomForestClassifier(n_estimators=10, random_state=0).fit(
+            blocks, [0] * rows + [1] * rows
+        ),
+        folder / "system_logs_rf.joblib",
+    )
 
     logons = pd.DataFrame({
         "hour": rng.randint(8, 17, rows),
@@ -150,12 +178,12 @@ def test_each_data_type_reports_its_state(adapter):
         "traffic_logs": "ready",
         "iot_logs": "ready",
         "authorization_logs": "ready",
-        "system_logs": "not_configured",
+        "system_logs": "ready",
     }
 
 
 def test_a_broken_file_leaves_the_other_models_working(models_dir, tmp_path):
-    (tmp_path / "iot_model.joblib").write_bytes(b"not a model")
+    (tmp_path / "iot_window_model_v2.joblib").write_bytes(b"not a model")
     (tmp_path / "traffic_model.joblib").write_bytes(
         (models_dir / "traffic_model.joblib").read_bytes()
     )
@@ -177,7 +205,7 @@ def test_no_model_files_is_a_load_failure(tmp_path):
 
 @pytest.mark.parametrize("data_type, usual, unusual", [
     ("traffic_logs", FLOW, {**FLOW, "dst_port": 4444, "src_bytes": 9e8}),
-    ("iot_logs", PACKET, {"tcp.flags": 2, "tcp.len": 60000}),
+    ("iot_logs", WINDOW, FLOOD),
     (
         "authorization_logs", LOGON,
         {**LOGON, "hour": 3, "recent_fails": 60, "auth": "NTLM"},
@@ -189,10 +217,16 @@ def test_labels_follow_the_thresholds(adapter, data_type, usual, unusual):
 
     assert validated[0].prediction_label == "normal"
     assert validated[1].prediction_label == "attack"
-    assert validated[0].confidence_score is None
 
     output = validated[1].raw_output
-    assert output["anomaly_score"] > output["attack_threshold"]
+
+    if data_type == "iot_logs":
+        assert validated[1].confidence_score == output["attack_probability"]
+        assert output["attack_probability"] > output["attack_threshold"]
+        assert validated[0].confidence_score > 0.5
+    else:
+        assert validated[0].confidence_score is None
+        assert output["anomaly_score"] > output["attack_threshold"]
 
 
 def test_text_from_csv_scores_like_numbers(adapter):
@@ -202,12 +236,41 @@ def test_text_from_csv_scores_like_numbers(adapter):
     assert number["raw_output"] == text["raw_output"]
 
 
-def test_hex_flags_score_like_numbers(adapter):
-    number, text = adapter.predict(
-        [PACKET, {**PACKET, "tcp.flags": "0x0010"}], data_type="iot_logs"
-    )
+def test_empty_window_is_refused(adapter):
+    with pytest.raises(ml.MLRecordNotSupportedError, match="packets"):
+        adapter.predict([{**WINDOW, "packets": 0}], data_type="iot_logs")
 
-    assert number["raw_output"] == text["raw_output"]
+
+def test_packets_become_the_windows_the_model_reads(tmp_path, adapter):
+    packets = tmp_path / "packets.csv"
+    # Two packets in one 5-second window and one in the next.
+    packets.write_text(
+        "frame.time,ip.dst_host,tcp.srcport,tcp.dstport,tcp.flags,tcp.len,"
+        "udp.port,arp.opcode,icmp.checksum,http.request.method,"
+        "http.content_length,mbtcp.len\n"
+        '"Dec 29, 2026 11:00:01.5",10.0.0.2,4001,502,0x0002,0,,,,,,\n'
+        '"Dec 29, 2026 11:00:04.9",10.0.0.2,4001,502,0x0018,12,,,,,,6\n'
+        '"Dec 29, 2026 11:00:05.0",10.0.0.3,,,,,53,,,,,\n',
+        encoding="utf-8",
+    )
+    output = tmp_path / "windows.jsonl"
+    iot_windows.main([
+        str(packets), str(output), "--device-id", "gw", "--source-ip",
+        "10.0.0.1", "--timestamp", "2026-12-29T11:00:00",
+    ])
+    first, second = map(json.loads, output.read_text().splitlines())
+
+    assert {name: first[name] for name in (
+        "packets", "bytes", "data_packets", "syn", "modbus",
+        "unique_ip.dst_host", "unique_tcp.dstport",
+    )} == {
+        "packets": 2, "bytes": 12, "data_packets": 1, "syn": 1, "modbus": 1,
+        "unique_ip.dst_host": 1, "unique_tcp.dstport": 1,
+    }
+    assert (second["packets"], second["udp"], second["syn"]) == (1, 1, 0)
+
+    records = normalize_records([first, second], "iot_logs", list(first))
+    assert len(adapter.predict(records, data_type="iot_logs")) == 2
 
 
 def test_platform_names_are_accepted_for_traffic(adapter):
@@ -222,8 +285,9 @@ def test_platform_names_are_accepted_for_traffic(adapter):
 
 @pytest.mark.parametrize("data_type, record, missing", [
     ("traffic_logs", {"dst_port": 80}, "conn_state"),
-    ("iot_logs", {"temperature": 25.5}, "tcp.flags"),
+    ("iot_logs", {"temperature": 25.5}, "data_packets"),
     ("authorization_logs", {"username": "a"}, "recent_fails"),
+    ("system_logs", {"level": "ERROR", "message": "disk"}, "E1 to E29"),
 ])
 def test_missing_columns_are_refused_not_guessed(
     adapter, data_type, record, missing
@@ -232,8 +296,27 @@ def test_missing_columns_are_refused_not_guessed(
         adapter.predict([record], data_type=data_type)
 
 
+def test_system_anomaly_is_a_warning_not_an_attack(adapter):
+    normal, odd = adapter.predict([BLOCK, BAD_BLOCK], data_type="system_logs")
+
+    assert normal["prediction_label"] == "normal"
+    assert odd["prediction_label"] == "anomaly"
+    assert classify_label(odd["prediction_label"]) == "suspicious"
+    assert odd["confidence_score"] == odd["raw_output"]["anomaly_probability"]
+
+
+@pytest.fixture
+def traffic_only(models_dir, tmp_path):
+    (tmp_path / "traffic_model.joblib").write_bytes(
+        (models_dir / "traffic_model.joblib").read_bytes()
+    )
+    return tmp_path
+
+
 @pytest.mark.parametrize("data_type", ["system_logs", None])
-def test_uncovered_data_type_is_refused(adapter, data_type):
+def test_uncovered_data_type_is_refused(traffic_only, data_type):
+    adapter = IndushieldAdapter(traffic_only)
+
     with pytest.raises(ml.MLDataTypeNotSupportedError):
         adapter.predict([{}], data_type=data_type)
 
@@ -288,8 +371,8 @@ def test_api_saves_an_attack_and_notifies(test_environment, configured):
 
 
 @pytest.mark.parametrize("data_type, record, status_code, text", [
-    ("system_logs", {"message": "x"}, 503, "this data type"),
-    ("iot_logs", {"temperature": 1}, 422, "tcp.flags"),
+    ("system_logs", {"message": "x"}, 422, "E1 to E29"),
+    ("iot_logs", {"temperature": 1}, 422, "data_packets"),
 ])
 def test_api_explains_and_saves_nothing(
     test_environment, configured, data_type, record, status_code, text
@@ -310,6 +393,18 @@ def test_api_explains_and_saves_nothing(
         db.close()
 
 
+def test_api_reports_a_data_type_without_a_model(
+    test_environment, configured, traffic_only, monkeypatch
+):
+    monkeypatch.setattr(config, "ML_MODELS_DIR", traffic_only)
+    client, data = test_environment
+    dataset_id = make_dataset(data, "system_logs", BLOCK)
+    response = predict(client, data, dataset_id)
+
+    assert response.status_code == 503
+    assert "this data type" in response.json()["detail"]
+
+
 def test_status_lists_every_model(test_environment, configured):
     client, data = test_environment
     body = client.get(
@@ -317,11 +412,14 @@ def test_status_lists_every_model(test_environment, configured):
     ).json()
 
     assert body["status"] == "ready"
-    assert body["message"].startswith("3 of 4")
+    assert body["message"].startswith("4 of 4")
     assert len(body["models"]) == 4
 
 
-def test_live_data_is_queued_only_for_covered_types(configured):
+def test_live_data_is_queued_only_for_covered_types(
+    configured, traffic_only, monkeypatch
+):
+    monkeypatch.setattr(config, "ML_MODELS_DIR", traffic_only)
     assert live_ingestion_service.model_is_configured("traffic_logs")
     assert not live_ingestion_service.model_is_configured("system_logs")
 
@@ -340,26 +438,16 @@ REAL_SCORES = [
         "duration": 1.2, "src_bytes": 900, "dst_bytes": 5200,
         "src_pkts": 12, "src_ip_bytes": 1500, "dst_pkts": 14,
         "dst_ip_bytes": 5900,
-    }, -0.5067268103014007),
-    ("iot_logs", {
-        **dict.fromkeys([
-            "arp.opcode", "arp.hw.size", "tcp.connection.fin",
-            "tcp.connection.rst", "tcp.connection.syn",
-            "tcp.connection.synack", "tcp.len", "udp.stream",
-            "udp.time_delta", "dns.qry.name", "dns.qry.qu",
-            "dns.retransmission", "mqtt.conflag.cleansess",
-            "mqtt.conflags", "mqtt.hdrflags", "mqtt.len", "mqtt.msgtype",
-            "mqtt.proto_len", "mqtt.topic_len", "mqtt.ver",
-        ], 0),
-        "tcp.flags": 16, "tcp.flags.ack": 1,
-    }, -0.16791247875846044),
+    }, "anomaly_score", -0.5067268103014007),
+    ("iot_logs", WINDOW, "attack_probability", 0.9998812051934323),
+    ("system_logs", {"E5": 3, "E22": 1}, "anomaly_probability", 0.83),
     ("authorization_logs", {
         "hour": 10, "failed": 0, "new_dst": 0, "new_src": 0,
         "recent_fails": 0, "log_gap": 0.7, "duser_diff": 0,
         "user_events_1h": 300, "user_fail_rate_1h": 0, "user_dst_1h": 5,
         "auth": "Kerberos", "logon": "Network", "orient": "LogOn",
         "result": "Success",
-    }, -72.27915716796366),
+    }, "anomaly_score", -72.27915716796366),
 ]
 
 
@@ -372,9 +460,9 @@ def test_real_models_keep_their_training_scores():
         warnings.simplefilter("ignore")
         adapter = IndushieldAdapter()
 
-    for data_type, record, expected in REAL_SCORES:
+    for data_type, record, score, expected in REAL_SCORES:
         result = adapter.predict([record], data_type=data_type)[0]
-        assert result["raw_output"]["anomaly_score"] == pytest.approx(
+        assert result["raw_output"][score] == pytest.approx(
             expected, rel=1e-6
         )
 
