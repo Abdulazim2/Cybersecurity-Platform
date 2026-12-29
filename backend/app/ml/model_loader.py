@@ -40,6 +40,7 @@ _ALLOWED = {
     ("numpy._core.multiarray", "_reconstruct"),
     ("numpy._core.multiarray", "scalar"),
     ("sklearn.compose._column_transformer", "ColumnTransformer"),
+    ("sklearn.ensemble._forest", "RandomForestClassifier"),
     ("sklearn.ensemble._iforest", "IsolationForest"),
     ("sklearn.neighbors._lof", "LocalOutlierFactor"),
     ("sklearn.pipeline", "Pipeline"),
@@ -47,6 +48,7 @@ _ALLOWED = {
     ("sklearn.preprocessing._encoders", "OneHotEncoder"),
     ("sklearn.preprocessing._function_transformer", "FunctionTransformer"),
     ("sklearn.svm._classes", "OneClassSVM"),
+    ("sklearn.tree._classes", "DecisionTreeClassifier"),
     ("sklearn.tree._classes", "ExtraTreeRegressor"),
     ("sklearn.tree._tree", "Tree"),
 }

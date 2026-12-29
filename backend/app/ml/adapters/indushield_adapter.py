@@ -1,12 +1,17 @@
-"""Adapter for INDUSHIELD's trained anomaly models, one per data type.
+"""Adapter for INDUSHIELD's trained models, one per data type.
 
-Each file holds a scikit-learn pipeline trained on normal activity only,
-and two score thresholds. A record scores higher the less it looks like
-that activity: above ``suspicious`` or ``attack`` it gets that label.
+Traffic and authorization: a scikit-learn pipeline trained on normal
+activity only, with two score thresholds. A record scores higher the less
+it looks like that activity: above ``suspicious`` or ``attack`` it gets
+that label. The score is not a probability, so ``confidence_score`` stays
+empty.
 
-The score is not a probability, so ``confidence_score`` stays empty and
-the score and thresholds are kept in ``raw_output``. To add the system
-logs model, write its preparation function and add it to ``MODELS``.
+IoT: a classifier trained on normal and attack traffic. Each record is a
+5-second window made by ``collector/iot_windows.py``, and the model gives
+the probability that it is an attack.
+
+To add the system logs model, write its preparation and labelling
+functions and add it to ``MODELS``.
 """
 
 import logging
@@ -42,6 +47,8 @@ TRAFFIC_REQUIRED = (
     "dst_ip_bytes",
 )
 
+PER_PACKET = "_per_packet"
+
 
 def _is_empty(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
@@ -60,6 +67,17 @@ def _require(records: list[Record], columns) -> None:
         )
 
 
+def _require_numbers(records: list[Record], columns) -> None:
+    for column in columns:
+        for record in records:
+            try:
+                float(record[column])
+            except (TypeError, ValueError):
+                raise MLRecordNotSupportedError(
+                    f"{column} must be a number"
+                ) from None
+
+
 def _number(record: Record, column: str) -> float:
     """Text that is not a number counts as 0, as it did in training."""
 
@@ -68,11 +86,7 @@ def _number(record: Record, column: str) -> float:
     try:
         number = float(value)
     except (TypeError, ValueError):
-        try:
-            # Packet tools often write flags as hex, for example 0x0018.
-            number = float(int(value, 16))
-        except (TypeError, ValueError):
-            return 0.0
+        return 0.0
 
     if math.isnan(number):
         return 0.0
@@ -129,22 +143,25 @@ def prepare_traffic(records: list[Record], bundle: dict) -> pd.DataFrame:
 
 
 def prepare_iot(records: list[Record], bundle: dict) -> pd.DataFrame:
-    # The bundle's "num" list names 7 columns the saved pipeline was not
-    # fitted on, so the pipeline's own list is the one to follow.
-    pipe = bundle["pipe"]
-    columns = list(pipe.feature_names_in_)
-    scaler = pipe.named_steps["prep"].named_transformers_["num"]
+    # "syn_per_packet" and the like are worked out here from the counts.
+    features = bundle["features"]
+    counts = [name for name in features if not name.endswith(PER_PACKET)]
+    _require(records, counts)
+    _require_numbers(records, counts)
 
-    # Columns that were always 0 in training carry no information.
-    _require(records, [
-        column for column, variance in zip(columns, scaler.var_)
-        if variance > 0
-    ])
+    if any(_number(record, "packets") < 1 for record in records):
+        raise MLRecordNotSupportedError("packets must be at least 1")
 
-    return pd.DataFrame({
-        column: [_number(record, column) for record in records]
-        for column in columns
+    frame = pd.DataFrame({
+        name: [_number(record, name) for record in records]
+        for name in counts
     })
+
+    for name in features:
+        if name.endswith(PER_PACKET):
+            frame[name] = frame[name.removesuffix(PER_PACKET)] / frame["packets"]
+
+    return frame[features]
 
 
 def prepare_authorization(records: list[Record], bundle: dict) -> pd.DataFrame:
@@ -153,14 +170,7 @@ def prepare_authorization(records: list[Record], bundle: dict) -> pd.DataFrame:
     # not known here, and a guess would give wrong results silently.
     _require(records, [*bundle["num"], *bundle["cat"]])
 
-    for column in bundle["num"]:
-        for record in records:
-            try:
-                float(record[column])
-            except (TypeError, ValueError):
-                raise MLRecordNotSupportedError(
-                    f"{column} must be a number"
-                ) from None
+    _require_numbers(records, bundle["num"])
 
     data: dict[str, list] = {
         column: [_number(record, column) for record in records]
@@ -176,11 +186,55 @@ def prepare_authorization(records: list[Record], bundle: dict) -> pd.DataFrame:
     return pd.DataFrame(data)
 
 
+def label_by_anomaly(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+    suspicious = float(bundle["suspicious"])
+    attack = float(bundle["attack"])
+
+    return [
+        {
+            "prediction_label": (
+                "attack" if score > attack
+                else "suspicious" if score > suspicious
+                else "normal"
+            ),
+            "confidence_score": None,
+            "raw_output": {
+                "anomaly_score": score,
+                "suspicious_threshold": suspicious,
+                "attack_threshold": attack,
+            },
+        }
+        for score in map(float, -bundle["pipe"].decision_function(frame))
+    ]
+
+
+def label_by_probability(frame: pd.DataFrame, bundle: dict) -> list[dict]:
+    threshold = float(bundle["suspicious"])
+    model = bundle["model"]
+    # Threads cost more than they save on batches this small.
+    model.n_jobs = 1
+    attack_column = list(model.classes_).index(1)
+
+    return [
+        {
+            "prediction_label": "attack" if chance > threshold else "normal",
+            "confidence_score": chance if chance > threshold else 1 - chance,
+            "raw_output": {
+                "attack_probability": chance,
+                "attack_threshold": threshold,
+            },
+        }
+        for chance in map(float, model.predict_proba(frame)[:, attack_column])
+    ]
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     name: str
     filenames: tuple[str, ...]
     prepare: Callable[[list[Record], dict], pd.DataFrame]
+    label: Callable[[pd.DataFrame, dict], list[dict]]
+    thresholds: tuple[str, ...]
 
 
 MODELS = {
@@ -188,16 +242,22 @@ MODELS = {
         "Traffic anomaly model (LOF)",
         ("traffic_model.joblib",),
         prepare_traffic,
+        label_by_anomaly,
+        ("suspicious", "attack"),
     ),
     "iot_logs": ModelSpec(
-        "IoT anomaly model (Isolation Forest)",
-        ("iot_model.joblib",),
+        "IoT attack model (Random Forest)",
+        ("iot_window_model_v2.joblib",),
         prepare_iot,
+        label_by_probability,
+        ("suspicious",),
     ),
     "authorization_logs": ModelSpec(
         "Authorization anomaly model (One-Class SVM)",
         ("auth_model.joblib", "auth_model (1).joblib"),
         prepare_authorization,
+        label_by_anomaly,
+        ("suspicious", "attack"),
     ),
 }
 
@@ -220,7 +280,7 @@ def _load(spec: ModelSpec, folder: Path) -> LoadedModel | None:
 
     bundle = load_model_file(path)
 
-    for key in ("suspicious", "attack"):
+    for key in spec.thresholds:
         if not math.isfinite(bundle[key]):
             raise ValueError(f"{key} threshold must be finite")
 
@@ -229,7 +289,7 @@ def _load(spec: ModelSpec, folder: Path) -> LoadedModel | None:
 
 
 class IndushieldAdapter:
-    model_name = "INDUSHIELD anomaly models"
+    model_name = "INDUSHIELD models"
     model_version = "1"
     needs_data_type = True
 
@@ -286,29 +346,15 @@ class IndushieldAdapter:
         if not records:
             return []
 
-        bundle = model.bundle
-        frame = model.spec.prepare(records, bundle)
-        scores = -bundle["pipe"].decision_function(frame)
-        suspicious = float(bundle["suspicious"])
-        attack = float(bundle["attack"])
+        frame = model.spec.prepare(records, model.bundle)
 
         return [
             {
                 "model_name": model.spec.name,
                 "model_version": model.version,
-                "prediction_label": (
-                    "attack" if score > attack
-                    else "suspicious" if score > suspicious
-                    else "normal"
-                ),
-                "confidence_score": None,
-                "raw_output": {
-                    "anomaly_score": score,
-                    "suspicious_threshold": suspicious,
-                    "attack_threshold": attack,
-                },
+                **result,
             }
-            for score in map(float, scores)
+            for result in model.spec.label(frame, model.bundle)
         ]
 
 
